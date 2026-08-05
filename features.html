@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>功能清單 - 鬼抓人大賽</title>
+    <style>
+        body {
+            background: #1a1a2e;
+            color: #ecf0f1;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 40px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            max-width: 800px;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        h1 {
+            color: #e74c3c;
+            text-align: center;
+            margin-bottom: 30px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        .feature-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 20px;
+            margin-bottom: 15px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            transition: transform 0.2s, background 0.2s;
+        }
+        .feature-item:hover {
+            transform: translateX(10px);
+            background: rgba(255, 255, 255, 0.15);
+        }
+        .feature-info {
+            flex-grow: 1;
+        }
+        .feature-name {
+            font-size: 18px;
+            font-weight: bold;
+            color: #f1c40f;
+        }
+        .status-badge {
+            margin-left: 10px;
+            font-size: 20px;
+            cursor: pointer;
+            user-select: none;
+            width: 30px;
+            text-align: center;
+            display: inline-block;
+        }
+        .status-on { color: #2ecc71; }
+        .status-off { color: #e74c3c; }
+        
+        .btn-try {
+            width: 44px;
+            height: 44px;
+            background: #1a1a2e;
+            color: white;
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            cursor: pointer;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            margin-left: 15px;
+            flex-shrink: 0;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .btn-try:hover {
+            background: #2c3e50;
+            transform: scale(1.1);
+            border-color: white;
+        }
+        .btn-try svg {
+            width: 20px;
+            height: 20px;
+            fill: none;
+            stroke: white;
+            stroke-width: 2;
+            margin-left: 3px; /* 視覺居中修正 */
+        }
+        /* 禁用狀態樣式 */
+        .btn-try.btn-disabled {
+            background: #2c3e50;
+            border-color: rgba(255, 255, 255, 0.2);
+            cursor: not-allowed;
+            opacity: 0.5;
+            box-shadow: none;
+        }
+        .btn-try.btn-disabled:hover {
+            transform: none;
+            background: #2c3e50;
+        }
+        .btn-try.btn-disabled svg {
+            stroke: #95a5a6;
+        }
+        .back-btn {
+            margin-top: 30px;
+            display: inline-block;
+            padding: 12px 25px;
+            background: #e74c3c;
+            color: white;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 4px 15px rgba(231, 76, 60, 0.3);
+        }
+        .back-btn:hover {
+            background: #c0392b;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(231, 76, 60, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 遊戲功能清單</h1>
+        
+        <div id="featureList">
+            <!-- 功能項目將由 JS 生成 -->
+        </div>
+
+        <div style="text-align: center;">
+            <a href="index.html" class="back-btn">← 返回遊戲首頁</a>
+        </div>
+    </div>
+
+    <script>
+        const features = [
+            { id: "core", name: "雙人鬼抓人核心遊戲", url: "index.html", completed: true, status: true },
+            { id: "skills", name: "技能系統 (28種技能)", url: "index.html", completed: true, status: true },
+            { id: "leaderboard", name: "全球排行榜系統", url: "index.html#leaderboard", completed: true, status: true },
+            { id: "survival", name: "遊玩加分機制 (每秒+10)", url: "index.html", completed: true, status: true },
+            { id: "char_guide", name: "角色圖鑑與說明", url: "characters.html", completed: true, status: true },
+            { id: "rules", name: "玩法說明書", url: "rules.html", completed: true, status: true },
+            { id: "perspective_3d", name: "3D 視角切換", url: "index.html", completed: true, status: localStorage.getItem("setting_3d") === "true" },
+            { id: "ai_mode", name: "AI 機器人模式", url: "index.html", completed: true, status: localStorage.getItem("setting_ai") === "true" },
+            { id: "online_room", name: "線上連線對戰", url: "index.html", completed: true, status: true }
+        ];
+
+        function renderFeatures() {
+            const list = document.getElementById('featureList');
+            list.innerHTML = features.map((f, index) => `
+                <div class="feature-item">
+                    <div class="feature-info">
+                        <span class="feature-name">${f.name}</span>
+                        <span class="status-badge ${f.completed ? 'status-on' : 'status-off'}" 
+                              style="font-size: 12px; width: auto; padding: 2px 8px; border-radius: 4px;">
+                            ${f.completed ? '已完成' : '開發中'}
+                        </span>
+                    </div>
+                    <div class="btn-try ${f.completed ? '' : 'btn-disabled'}" 
+                         title="${f.completed ? '試試看' : '此功能開發中，尚無法試用'}" 
+                         onclick="tryFeature(${index})">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M5 3l14 9-14 9V3z" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function tryFeature(index) {
+            const f = features[index];
+            
+            // 如果功能尚未完成，禁止跳轉
+            if (!f.completed) {
+                alert(`🛠️ 「${f.name}」還在開發中，請期待未來的更新！`);
+                return;
+            }
+            
+            // 點擊「試試看」時，如果該功能可以被啟用，則啟用它
+            if (f.id === "perspective_3d") localStorage.setItem("setting_3d", "true");
+            if (f.id === "ai_mode") localStorage.setItem("setting_ai", "true");
+            
+            // 跳轉
+            window.location.href = f.url;
+        }
+
+        // 初始化
+        renderFeatures();
+    </script>
+</body>
+</html>

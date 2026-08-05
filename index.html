@@ -1,0 +1,2703 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>雙人鬼抓人遊戲</title>
+    <!-- 引入 Socket.io (增加備援路徑與靜音處理) -->
+    <script>
+        window.onerror = function(msg, url, line) {
+            if (msg.includes("socket.io") || msg.includes("supabase")) return true; // 靜音特定報錯
+            return false;
+        };
+    </script>
+    <script src="/socket.io/socket.io.js" onerror="console.log('Socket.io 本地載入跳過')"></script>
+    <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <style>
+        body { 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            background: #fff; 
+            color: #222; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 0;
+            height: 100vh;
+            overflow: auto; /* 允許在內容過大時捲動 */
+        }
+        canvas { 
+            border: 5px solid #ccc; 
+            background: #fff; 
+            margin-top: 20px; 
+            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+            transition: transform 0.5s ease-in-out;
+            transform-origin: center bottom;
+        }
+        canvas.mode-3d {
+            transform: perspective(1000px) rotateX(45deg) scale(0.8);
+            box-shadow: 0 30px 50px rgba(0,0,0,0.4);
+        }
+        .status { 
+            font-size: 24px; 
+            margin-top: 20px; 
+            padding: 10px 20px;
+            border-radius: 10px;
+            background: #eee;
+        }
+        .controls {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #666;
+            text-align: center;
+        }
+        .skill-info {
+            margin-top: 10px;
+            font-size: 16px;
+            color: #f1c40f;
+        }
+        /* --- 歡迎頁面樣式 --- */
+        #welcomeScreen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            color: white;
+            text-align: center;
+        }
+        #welcomeScreen h1 {
+            font-size: 64px;
+            margin-bottom: 20px;
+            color: #e74c3c;
+            text-shadow: 0 0 20px rgba(231, 76, 60, 0.5);
+        }
+        #welcomeScreen .instructions {
+            max-width: 600px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            line-height: 1.6;
+        }
+        #startBtn {
+            position: relative;
+            padding: 20px 80px;
+            font-size: 28px;
+            cursor: pointer;
+            background: #2ecc71;
+            color: white;
+            border: 4px solid #fff;
+            border-radius: 50px;
+            transition: all 0.2s;
+            box-shadow: 0 0 20px rgba(46, 204, 113, 0.5);
+            z-index: 3000;
+        }
+        #startBtn:hover {
+            background: #27ae60;
+            transform: scale(1.1);
+        }
+        .welcome-menu {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            width: 100%;
+            max-width: 400px;
+        }
+        .sub-btn-container {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        .welcome-sub-btn {
+            flex: 1;
+            padding: 10px;
+            font-size: 14px;
+            cursor: pointer;
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 8px;
+            transition: background 0.2s;
+        }
+        .welcome-sub-btn:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        /* --- 導航列樣式 --- */
+        .navbar {
+            width: 100%;
+            background: #2c3e50;
+            color: white;
+            padding: 15px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 500;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .nav-logo {
+            font-size: 24px;
+            font-weight: bold;
+            margin-left: 30px;
+            color: #e74c3c;
+        }
+        .nav-links {
+            list-style: none;
+            display: flex;
+            margin: 0;
+            padding: 0;
+            margin-right: 30px;
+            align-items: center;
+        }
+        .nav-links li {
+            margin-left: 25px;
+        }
+        .nav-links a, .nav-links span {
+            color: white;
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.3s;
+        }
+        .nav-links a:hover {
+            color: #2ecc71;
+        }
+        #logoutBtn {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-left: 10px;
+            font-size: 14px;
+        }
+        #logoutBtn:hover {
+            background: #c0392b;
+        }
+        .user-info {
+            display: flex;
+            align-items: center;
+            margin-left: 20px;
+            padding-left: 20px;
+            border-left: 1px solid rgba(255,255,255,0.3);
+        }
+
+        /* --- 頁面容器樣式 --- */
+        .overlay-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            z-index: 2000;
+            color: white;
+            text-align: center;
+            overflow-y: auto;
+            padding: 40px 0;
+        }
+
+        /* 隱藏未使用的頁面 */
+        .hidden {
+            display: none !important;
+        }
+
+        /* --- 選角色介面樣式 --- */
+        .char-grid {
+            display: flex;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .char-card {
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 15px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: transform 0.2s, border-color 0.2s;
+            width: 150px;
+        }
+        .char-card:hover {
+            transform: scale(1.05);
+            background: rgba(255,255,255,0.2);
+        }
+        .char-card.selected {
+            border-color: #2ecc71;
+            background: rgba(46, 204, 113, 0.2);
+        }
+        .char-preview {
+            width: 80px;
+            height: 80px;
+            margin: 0 auto 10px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 40px;
+        }
+
+        /* --- 成就圖鑑樣式 --- */
+        .achievement-gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 20px;
+            width: 90%;
+            max-width: 1000px;
+            margin-top: 30px;
+        }
+        .achievement-item {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            text-align: center;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .achievement-item.locked {
+            opacity: 0.5;
+            filter: grayscale(1);
+        }
+        .achievement-item.unlocked {
+            background: rgba(46, 204, 113, 0.1);
+            border-color: #2ecc71;
+            opacity: 1;
+            filter: none;
+        }
+        .achievement-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
+        }
+        .achievement-name {
+            font-size: 18px;
+            font-weight: bold;
+            color: #f1c40f;
+            margin-bottom: 8px;
+        }
+        .achievement-desc {
+            font-size: 13px;
+            color: #bdc3c7;
+            line-height: 1.4;
+        }
+        .status-badge {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 10px;
+            background: #444;
+        }
+        .unlocked .status-badge {
+            background: #2ecc71;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-logo">鬼抓人大賽</div>
+        <ul class="nav-links">
+            <li><a href="index.html">遊戲首頁</a></li>
+            <li><a href="rules.html">玩法說明書</a></li>
+            <li><a href="#" onclick="showAchievements(); return false;">成就圖鑑</a></li>
+            <li><a href="index.html?page=charSelect">進入選角</a></li>
+            <li><a href="characters.html">角色圖鑑</a></li>
+            <li><a href="features.html">功能清單</a></li>
+            <li class="user-info hidden" id="userInfo">
+                <span id="welcomeMsg">歡迎, 訪客</span>
+                <button id="logoutBtn" onclick="logout()">登出</button>
+            </li>
+        </ul>
+    </nav>
+
+    <!-- 首頁/歡迎頁面 -->
+    <div id="welcomeScreen" class="overlay-screen">
+        <div style="background: rgba(0,0,0,0.8); padding: 20px; border-radius: 20px; box-shadow: 0 0 50px rgba(0,0,0,1); display: flex; flex-direction: column; align-items: center; max-width: 1000px; width: 95%;">
+            <h1 style="margin-top: 0; color: #e74c3c; font-size: 48px;">雙人鬼抓人</h1>
+            
+            <button id="startBtn" style="margin-bottom: 30px; transform: scale(1.2);">立即開始遊戲</button>
+
+            <div style="display: flex; gap: 20px; width: 100%; justify-content: center; flex-wrap: wrap;">
+                <!-- 左側：功能選單 -->
+                <div class="welcome-menu" style="flex: 1; min-width: 300px;">
+                    <!-- 線上對戰區塊 -->
+                <div style="background: rgba(255,255,255,0.05); padding: 10px; border-radius: 10px; margin-top: 10px; border: 1px dashed rgba(255,255,255,0.2);">
+                    <h4 style="margin: 0 0 10px 0; font-size: 14px; color: #3498db;">🌐 線上連線對戰</h4>
+                    <input type="text" id="roomInput" placeholder="輸入房間號碼" style="width: 100px; padding: 5px; border-radius: 4px; border: none; margin-bottom: 5px;">
+                    <button id="joinRoomBtn" style="padding: 5px 10px; background: #3498db; border: none; color: white; border-radius: 4px; cursor: pointer;">進入房間</button>
+                </div>
+                <div class="sub-btn-container">
+                    <button id="welcomeAiBtn" class="welcome-sub-btn">P2 模式: 手動控制</button>
+                    <button id="welcomeMapBtn" class="welcome-sub-btn">地圖: 經典廣場</button>
+                </div>
+                <button class="welcome-sub-btn" style="margin-top: 10px; background: #e67e22;" onclick="showCharSelect()">角色與造型設定</button>
+            </div>
+
+            <!-- 右側：資訊面板 -->
+            <div style="flex: 1.2; display: flex; flex-direction: column; gap: 15px;">
+                <!-- 玩家數據 -->
+                <div style="background: rgba(255,255,255,0.1); padding: 15px; border-radius: 12px; text-align: left;">
+                    <h3 style="margin-top: 0; color: #2ecc71;">📊 您的成就</h3>
+                    <p style="margin: 5px 0;">目前玩家: <span id="welcomeUserName" style="color: #f1c40f;">載入中...</span></p>
+                    <p style="margin: 5px 0;">已收集技能: <span id="unlockedSkillCount" style="color: #f1c40f;">0</span> / 28</p>
+                    <div style="width: 100%; background: #444; height: 10px; border-radius: 5px; margin-top: 10px; margin-bottom: 15px;">
+                        <div id="skillProgressBar" style="width: 0%; background: #2ecc71; height: 100%; border-radius: 5px; transition: width 0.5s;"></div>
+                    </div>
+                    
+                    <h4 style="margin: 10px 0 5px 0; font-size: 14px; color: #3498db;">🏆 已解鎖成就：</h4>
+                    <div id="achievementList" style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px;">
+                        <span style="color: #888;">正在載入成就...</span>
+                    </div>
+                </div>
+
+                <!-- 遊戲公告 -->
+                <div style="background: rgba(255,255,255,0.1); padding: 15px; border-radius: 12px; text-align: left; font-size: 14px;">
+                    <h3 style="margin-top: 0; color: #e74c3c;">📢 遊戲公告 (V2.1)</h3>
+                    <ul style="padding-left: 20px; margin-bottom: 0;">
+                        <li>新增技能：💣遙控炸彈、🌀小型黑洞、🍄縮小術、🧊結冰地面...等 10 種新技能！</li>
+                        <li>優化了技能圖鑑顯示。</li>
+                        <li>現在支持本地資料庫儲存，切換帳號也不怕資料丟失！</li>
+                        <li>新增：🏆 全球排行榜系統！快來挑戰前十名！</li>
+                    </ul>
+                </div>
+
+                <!-- 排行榜區塊 -->
+                <div style="background: rgba(255,255,255,0.1); padding: 15px; border-radius: 12px; text-align: left;">
+                    <h3 style="margin-top: 0; color: #f1c40f;">🏆 帳號累計時間榜 (Top 10)</h3>
+                    <div id="leaderboardContent" style="font-size: 14px; color: #ecf0f1;">
+                        正在載入排行榜...
+                    </div>
+                </div>
+
+                <!-- 故事化 API 整合區塊 -->
+                <div style="background: rgba(44, 62, 80, 0.5); padding: 25px; border-radius: 15px; text-align: left; border: 2px solid #3498db; position: relative;">
+                    <h3 style="margin-top: 0; color: #3498db; font-size: 18px; display: flex; justify-content: space-between; align-items: center;">
+                        🌟 挑戰者故事
+                        <button onclick="refreshStory()" style="background: #e67e22; color: white; border: none; padding: 6px 15px; border-radius: 20px; font-size: 12px; cursor: pointer; transition: transform 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">重新召喚</button>
+                    </h3>
+                    
+                    <!-- 人物說話區 -->
+                    <div style="display: flex; gap: 15px; align-items: flex-start; margin-top: 15px; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 10px;">
+                        <div style="flex-shrink: 0;">
+                            <img id="storyAvatar" src="" style="width: 70px; height: 70px; border-radius: 50%; border: 3px solid #3498db; display: none;">
+                            <div id="storyAvatarLoading" style="width: 70px; height: 70px; border-radius: 50%; background: #333; display: flex; justify-content: center; align-items: center; font-size: 24px;">👤</div>
+                        </div>
+                        <div style="flex-grow: 1;">
+                            <p style="margin: 0 0 5px 0; font-size: 12px; color: #3498db; font-weight: bold;">[ <span id="storyAuthorName">載入中</span> 說了這句話 ]</p>
+                            <p id="storyQuote" style="font-style: italic; color: #ecf0f1; margin: 0; font-size: 16px; line-height: 1.4;">「召喚中...」</p>
+                        </div>
+                    </div>
+
+                    <!-- 愛貓展示區 -->
+                    <div style="margin-top: 20px;">
+                        <p style="margin: 0 0 10px 0; font-size: 14px; color: #2ecc71; font-weight: bold;">🐾 <span id="storyAuthorCatName">作者</span> 的愛貓：</p>
+                        <div id="storyCatContainer" style="width: 100%; height: 220px; border-radius: 10px; overflow: hidden; background: #222; display: flex; justify-content: center; align-items: center; box-shadow: 0 5px 15px rgba(0,0,0,0.5);">
+                            <img id="storyCatImg" src="" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+                            <span id="storyCatLoading" style="font-size: 14px; color: #888;">正在尋找貓咪...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲玩法說明頁面 -->
+    <div id="rulesScreen" class="overlay-screen hidden">
+        <h1>遊戲玩法說明</h1>
+        <div class="instructions">
+            <h3>核心機制</h3>
+            <p>每局 30 秒，隨機一人為鬼。鬼抓到人類可扣除其生命。</p>
+            <p>人類被抓到 3 次後該局結束。三戰兩勝制。</p>
+            <hr style="border-color: rgba(255,255,255,0.2)">
+            <h3>控制按鍵</h3>
+            <p><strong>P1 (藍色):</strong> WASD 移動 | C 衝刺 | E 隨機技能 | Q 鬼技</p>
+            <p><strong>P2 (紅色):</strong> 方向鍵 移動 | Space 衝刺 | Enter 隨機技能 | Shift 鬼技</p>
+        </div>
+        <button class="welcome-sub-btn" style="width: 200px" onclick="showWelcomeScreen()">返回首頁</button>
+    </div>
+
+    <!-- 選角色頁面 -->
+    <div id="charSelectScreen" class="overlay-screen hidden">
+        <h1>角色與鬼造型設定</h1>
+        <div style="display: flex; gap: 40px; align-items: flex-start;">
+            <div>
+                <h3>玩家 1 (P1)</h3>
+                <div class="char-grid">
+                    <div class="char-card selected" onclick="selectChar(1, '#3498db', '�', this)">
+                        <div class="char-preview" style="background: #3498db;">🐱</div>
+                        <p>可愛貓</p>
+                    </div>
+                    <div class="char-card" onclick="selectChar(1, '#9b59b6', '🟣', this)">
+                        <div class="char-preview" style="background: #9b59b6;">🟣</div>
+                        <p>神秘紫</p>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <h3>玩家 2 (P2)</h3>
+                <div class="char-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+                    <div class="char-card" onclick="selectChar(2, '#3498db', 'p1.png', this, true)">
+                        <div class="char-preview"><img src="p1.png" style="width: 100%" onerror="this.src='https://cdn-icons-png.flaticon.com/512/616/616408.png'"></div>
+                        <p>超級貓咪</p>
+                    </div>
+                    <div class="char-card selected" onclick="selectChar(2, '#e74c3c', 'p2.png', this, true)">
+                        <div class="char-preview"><img src="p2.png" style="width: 100%" onerror="this.src='https://cdn-icons-png.flaticon.com/512/616/616402.png'"></div>
+                        <p>頑皮狗狗</p>
+                    </div>
+                    <div class="char-card" onclick="selectChar(2, '#9b59b6', 'p3.png', this, true)">
+                        <div class="char-preview"><img src="p3.png" style="width: 100%"></div>
+                        <p>英雄 A</p>
+                    </div>
+                    <div class="char-card" onclick="selectChar(2, '#f1c40f', 'p4.png', this, true)">
+                        <div class="char-preview"><img src="p4.png" style="width: 100%"></div>
+                        <p>英雄 B</p>
+                    </div>
+                    <div class="char-card" onclick="selectChar(2, '#2ecc71', 'p5.png', this, true)">
+                        <div class="char-preview"><img src="p5.png" style="width: 100%"></div>
+                        <p>英雄 C</p>
+                    </div>
+                    <div class="char-card" onclick="selectChar(2, '#e67e22', 'p6.png', this, true)">
+                        <div class="char-preview"><img src="p6.png" style="width: 100%"></div>
+                        <p>英雄 D</p>
+                    </div>
+                </div>
+            </div>
+            <div style="border-left: 1px solid rgba(255,255,255,0.2); padding-left: 40px;">
+                <h3>鬼的造型 (Ghost Skin)</h3>
+                <div class="char-grid">
+                    <div class="char-card selected" onclick="setGhostSkin(false, this)">
+                        <div class="char-preview" style="background: #e74c3c; border: 2px solid white;">💀</div>
+                        <p>預設紅框</p>
+                    </div>
+                    <div id="ghostSkinOption" class="char-card" onclick="setGhostSkin(true, this)">
+                        <div class="char-preview" style="background: #fff; overflow: hidden;">
+                            <img src="ghost.png" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼️</text></svg>'">
+                        </div>
+                        <p>校長特製版</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <button class="welcome-sub-btn" style="width: 200px; margin-top: 40px;" onclick="showWelcomeScreen()">確認並返回</button>
+    </div>
+
+    <!-- 成就圖鑑頁面 -->
+    <div id="achievementsScreen" class="overlay-screen hidden">
+        <h1>🏆 成就圖鑑</h1>
+        <p style="color: #bdc3c7;">挑戰自我，解鎖所有傳奇稱號！</p>
+        <div id="galleryContainer" class="achievement-gallery">
+            <!-- 由 JavaScript 動態生成 -->
+        </div>
+        <button class="welcome-sub-btn" style="width: 200px; margin-top: 40px; background: #3498db;" onclick="showWelcomeScreen()">返回首頁</button>
+    </div>
+
+    <h1>雙人鬼抓人</h1>
+    <div class="status" id="status">鬼：玩家 1 (藍色)</div>
+    <div class="skill-info" id="skillStatus">技能：[C/Space] 衝刺 | [E/Enter] 隨機技能 | [Q/Shift] 鬼專用：影之突襲</div>
+    <div class="controls">
+        P1: WASD+C(衝刺)+E(隨機)+Q(鬼技) | P2: 方向鍵+Space(衝刺)+Enter(隨機)+Shift(鬼技)
+    </div>
+    <div id="gameStats" style="margin-top: 10px; font-weight: bold; color: #333;">
+        比分: <span id="score1">0</span> (P1) vs <span id="score2">0</span> (P2) | 
+        第 <span id="roundNum">1</span> 回合 | 
+        剩餘時間: <span id="timer">30</span>s |
+        帳號遊玩得分: <span id="survivalScore">0</span>
+    </div>
+    <div style="margin-top: 10px;">
+        <button id="resetBtn" style="padding: 10px 20px; cursor: pointer; font-size: 16px;">重設比賽</button>
+        <button id="aiToggleBtn" style="padding: 10px 20px; cursor: pointer; font-size: 16px; margin-left: 10px; background-color: #eee;">P2 模式: 手動控制</button>
+        <button id="mapChangeBtn" style="padding: 10px 20px; cursor: pointer; font-size: 16px; margin-left: 10px; background-color: #d5f5e3;">地圖: 經典廣場</button>
+        <button id="perspectiveBtn" style="padding: 10px 20px; cursor: pointer; font-size: 16px; margin-left: 10px; background-color: #ebdef0;">切換 3D 視角: 關閉</button>
+    </div>
+    <canvas id="gameCanvas" width="1200" height="800"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const statusEl = document.getElementById("status");
+        const timerEl = document.getElementById("timer");
+        const survivalScoreEl = document.getElementById("survivalScore");
+        const score1El = document.getElementById("score1");
+        const score2El = document.getElementById("score2");
+        const roundNumEl = document.getElementById("roundNum");
+        const resetBtn = document.getElementById("resetBtn");
+        const aiToggleBtn = document.getElementById("aiToggleBtn");
+        const mapChangeBtn = document.getElementById("mapChangeBtn");
+        const perspectiveBtn = document.getElementById("perspectiveBtn");
+        const welcomeScreen = document.getElementById("welcomeScreen");
+        const rulesScreen = document.getElementById("rulesScreen");
+        const charSelectScreen = document.getElementById("charSelectScreen");
+        const startBtn = document.getElementById("startBtn");
+        const welcomeAiBtn = document.getElementById("welcomeAiBtn");
+        const welcomeMapBtn = document.getElementById("welcomeMapBtn");
+        const achievementsScreen = document.getElementById("achievementsScreen");
+        const galleryContainer = document.getElementById("galleryContainer");
+
+        // --- 圖片載入 ---
+        const imgP1 = new Image(); imgP1.src = 'p1.png';
+        const imgP2 = new Image(); imgP2.src = 'p2.png';
+        const imgP3 = new Image(); imgP3.src = 'p3.png';
+        const imgP4 = new Image(); imgP4.src = 'p4.png';
+        const imgP5 = new Image(); imgP5.src = 'p5.png';
+        const imgP6 = new Image(); imgP6.src = 'p6.png';
+        const imgGhost = new Image(); 
+        imgGhost.src = 'ghost.png';
+        imgGhost.onerror = () => {
+            console.warn("ghost.png 遺失，使用 p6.png 作為備援");
+            imgGhost.src = 'p6.png';
+        };
+        const imgMap = { 'p1.png': imgP1, 'p2.png': imgP2, 'p3.png': imgP3, 'p4.png': imgP4, 'p5.png': imgP5, 'p6.png': imgP6 };
+
+        let ghostLoaded = false;
+        imgGhost.onload = () => ghostLoaded = true;
+
+        const playerSize = 60; 
+        const baseSpeed = 12; 
+        const aiSpeed = 10; // Nerf: AI 速度比玩家慢一點
+        const dashSpeed = 24; 
+        const dashDuration = 200; 
+        const dashCooldown = 2000; 
+        const ghostAbilityCD = 10000; // 鬼技能 10 秒冷卻
+
+        let p1 = { 
+            x: 100, y: 400, color: "#3498db", name: "玩家 1", icon: "p1.png", isImg: true, speed: baseSpeed, 
+            lastDash: 0, isDashing: false, isIt: true, 
+            currentSkill: null, isFrozen: false, isInvisible: false, speedTimer: null,
+            lastGhostAbility: 0, isGhostLunging: false,
+            isShielded: false, isConfused: false, confusionTimer: null,
+            pursuitTimer: 0,
+            lives: 3, lastDirX: 0, lastDirY: 0,
+            dashCount: 0, ghostAbilityCount: 0
+        };
+        let p2 = { 
+            x: 1000, y: 400, color: "#e74c3c", name: "玩家 2", icon: "p2.png", isImg: true, speed: baseSpeed, 
+            lastDash: 0, isDashing: false, isIt: false, 
+            currentSkill: null, isFrozen: false, isInvisible: false, speedTimer: null,
+            lastGhostAbility: 0, isGhostLunging: false,
+            isShielded: false, isConfused: false, confusionTimer: null,
+            pursuitTimer: 0,
+            lives: 3, lastDirX: 0, lastDirY: 0,
+            dashCount: 0, ghostAbilityCount: 0
+        };
+
+        // 技能包系統
+        let skillPackages = [];
+        let activeTraps = [];
+        let tempObstacles = []; // 暫時性障礙物
+        const skillTypes = [
+            { id: 'speed', name: '極速 (5s)', color: '#f1c40f' },
+            { id: 'freeze', name: '冰凍對手 (2s)', color: '#00ced1' },
+            { id: 'invisible', name: '隱身 (3s)', color: '#bdc3c7' },
+            { id: 'teleport', name: '隨機傳送', color: '#9b59b6' },
+            { id: 'shield', name: '護盾 (3s)', color: '#e67e22' },
+            { id: 'trap', name: '放置陷阱', color: '#2ecc71' },
+            { id: 'confuse', name: '控制混亂 (4s)', color: '#ff69b4' },
+            { id: 'wall', name: '土遁·土流壁 (5s)', color: '#8b4513' },
+            { id: 'flash', name: '閃光彈 (3s)', color: '#ffffff' },
+            { id: 'clone', name: '分身術 (5s)', color: '#ff85a2' },
+            { id: 'pursuit', name: '自動追蹤 (4s)', color: '#e74c3c' },
+            { id: 'exchange', name: '位置交換', color: '#1abc9c' },
+            { id: 'repel', name: '衝擊波', color: '#34495e' },
+            { id: 'magnet', name: '磁力抓取', color: '#d35400' },
+            { id: 'timestop', name: '時間停止 (1.5s)', color: '#3498db' },
+            { id: 'siphon', name: '速度吸取 (4s)', color: '#8e44ad' },
+            { id: 'smoke', name: '煙霧彈 (4s)', color: '#7f8c8d' },
+            { id: 'gravity', name: '重力場 (5s)', color: '#2c3e50' },
+            { id: 'bomb', name: '遙控炸彈', color: '#e74c3c' },
+            { id: 'shrink', name: '縮小術 (6s)', color: '#3498db' },
+            { id: 'blackhole', name: '小型黑洞 (3s)', color: '#000000' },
+            { id: 'heal', name: '急救包', color: '#2ecc71' },
+            { id: 'turbo', name: '連續衝刺 (5s)', color: '#f1c40f' },
+            { id: 'icefloor', name: '結冰地面 (5s)', color: '#aed6f1' },
+            { id: 'meteor', name: '召喚隕石', color: '#d35400' },
+            { id: 'reflect', name: '反擊護盾 (3s)', color: '#f39c12' },
+            { id: 'slow', name: '全場減速 (5s)', color: '#7d3c98' },
+            { id: 'ultimate', name: '終極裁決 (稀有)', color: '#000000' }
+        ];
+
+        // 比賽狀態
+        let scores = { p1: 0, p2: 0 };
+        let p1PlayTimeScore = 0; // P1 本次遊戲累計遊玩得分 (每秒 +10)
+        let activeClones = []; // 存儲分身
+        let activeMinions = []; // 存儲鬼的小兵
+        let activeBombs = []; // 存儲炸彈
+        let activeBlackHoles = []; // 存儲黑洞
+        let activeIcePatches = []; // 存儲冰面
+        let activeMeteors = []; // 存儲隕石
+        let activeParticles = []; // 粒子特效
+        let activeTexts = []; // 漂浮文字
+        let currentRound = 1;
+        let roundTimeLimit = 30; // 每局 30 秒
+        let timeLeft = roundTimeLimit;
+        
+        let matchOver = false;
+        let lastTagTime = 0;
+        let gameTimer;
+        let p2IsAI = false;
+        
+        // --- 線上對戰變數 ---
+        let socket;
+        let isOnlineMode = false;
+        let currentRoomID = null;
+        let myRole = null; // 'p1' 或 'p2'
+
+        let useGhostSkin = false;
+        let aiStuckTimer = 0;
+        let aiRandomDir = { x: 0, y: 0 };
+        let frameCount = 0; // 新增幀數計數器
+
+        const maps = [
+            {
+                name: "經典廣場",
+                obstacles: [
+                    { x: 300, y: 150, w: 40, h: 500 },
+                    { x: 860, y: 150, w: 40, h: 500 },
+                    { x: 450, y: 50, w: 300, h: 40 },
+                    { x: 450, y: 710, w: 300, h: 40 }
+                ],
+                p1Start: { x: 100, y: 400 },
+                p2Start: { x: 1000, y: 400 }
+            },
+            {
+                name: "十字路口",
+                obstacles: [
+                    { x: 0, y: 380, w: 500, h: 40 },
+                    { x: 700, y: 380, w: 500, h: 40 },
+                    { x: 580, y: 0, w: 40, h: 300 },
+                    { x: 580, y: 500, w: 40, h: 300 },
+                    { x: 400, y: 200, w: 40, h: 40 },
+                    { x: 760, y: 200, w: 40, h: 40 },
+                    { x: 400, y: 560, w: 40, h: 40 },
+                    { x: 760, y: 560, w: 40, h: 40 }
+                ],
+                p1Start: { x: 100, y: 100 },
+                p2Start: { x: 1000, y: 600 }
+            },
+            {
+                name: "迷宮走廊",
+                obstacles: [
+                    { x: 200, y: 0, w: 40, h: 300 },
+                    { x: 200, y: 500, w: 40, h: 300 },
+                    { x: 450, y: 200, w: 40, h: 400 },
+                    { x: 700, y: 0, w: 40, h: 300 },
+                    { x: 700, y: 500, w: 40, h: 300 },
+                    { x: 950, y: 200, w: 40, h: 400 },
+                    { x: 0, y: 200, w: 100, h: 40 },
+                    { x: 1100, y: 560, w: 100, h: 40 }
+                ],
+                p1Start: { x: 50, y: 400 },
+                p2Start: { x: 1100, y: 400 }
+            },
+            {
+                name: "環狀監獄",
+                obstacles: [
+                    { x: 580, y: 200, w: 40, h: 150 }, // 北
+                    { x: 580, y: 450, w: 40, h: 150 }, // 南
+                    { x: 400, y: 380, w: 150, h: 40 }, // 西
+                    { x: 650, y: 380, w: 150, h: 40 }, // 東
+                    { x: 450, y: 250, w: 40, h: 40 },  // 西北角
+                    { x: 710, y: 250, w: 40, h: 40 },  // 東北角
+                    { x: 450, y: 510, w: 40, h: 40 },  // 西南角
+                    { x: 710, y: 510, w: 40, h: 40 }   // 東南角
+                ],
+                p1Start: { x: 200, y: 400 },
+                p2Start: { x: 940, y: 400 }
+            },
+            {
+                name: "破碎空間",
+                obstacles: [
+                    { x: 150, y: 150, w: 60, h: 60 }, { x: 150, y: 600, w: 60, h: 60 },
+                    { x: 400, y: 400, w: 60, h: 60 }, { x: 600, y: 200, w: 60, h: 60 },
+                    { x: 600, y: 550, w: 60, h: 60 }, { x: 850, y: 150, w: 60, h: 60 },
+                    { x: 850, y: 600, w: 60, h: 60 }, { x: 500, y: 700, w: 60, h: 60 },
+                    { x: 500, y: 100, w: 60, h: 60 }, { x: 250, y: 300, w: 60, h: 60 },
+                    { x: 900, y: 350, w: 60, h: 60 }, { x: 100, y: 450, w: 60, h: 60 }
+                ],
+                p1Start: { x: 50, y: 50 },
+                p2Start: { x: 1100, y: 700 }
+            }
+        ];
+
+        let currentMapIndex = 0;
+
+        function checkObstacleCollision(x, y, customSize) {
+            const size = customSize || playerSize;
+            // 檢查畫布邊界
+            if (x < 0 || x > canvas.width - size || y < 0 || y > canvas.height - size) return true;
+
+            const currentObstacles = maps[currentMapIndex].obstacles;
+            for (let obs of currentObstacles) {
+                if (x < obs.x + obs.w && x + size > obs.x &&
+                    y < obs.y + obs.h && y + size > obs.y) return true;
+            }
+            // 檢查暫時性障礙物
+            for (let obs of tempObstacles) {
+                if (x < obs.x + obs.w && x + size > obs.x &&
+                    y < obs.y + obs.h && y + size > obs.y) return true;
+            }
+            return false;
+        }
+
+        function spawnSkillPackage() {
+            if (matchOver || skillPackages.length >= 3) return;
+            let x, y;
+            do {
+                x = Math.random() * (canvas.width - 40);
+                y = Math.random() * (canvas.height - 40);
+            } while (checkObstacleCollision(x, y));
+            
+            const skill = skillTypes[Math.floor(Math.random() * skillTypes.length)];
+            skillPackages.push({ x, y, size: 30, skill });
+        }
+
+        setInterval(spawnSkillPackage, 5000); // 每 5 秒嘗試產出一個技能包
+
+        const keys = {};
+        window.addEventListener("keydown", e => {
+            // 如果是在輸入框中打字，不要阻斷按鍵事件，也不要觸發遊戲控制
+            if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+
+            keys[e.code] = true;
+            if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyW", "KeyA", "KeyS", "KeyD", "KeyC", "KeyE", "Enter", "KeyQ", "ShiftRight", "ShiftLeft"].includes(e.code)) e.preventDefault();
+            
+            // 使用技能
+            if (e.code === "KeyE") useSkill(p1, p2);
+            if (e.code === "Enter") useSkill(p2, p1);
+
+            // 使用鬼技能
+            if (e.code === "KeyQ" && p1.isIt) useGhostSkill(p1);
+            if ((e.code === "ShiftRight" || e.code === "ShiftLeft") && p2.isIt) useGhostSkill(p2);
+        }, { passive: false });
+
+        function useGhostSkill(player) {
+            const now = Date.now();
+            if (matchOver || now - player.lastGhostAbility < ghostAbilityCD || player.isFrozen) return;
+            
+            // 鬼技能：影之突襲 (衝刺) + 召喚小兵
+            player.isGhostLunging = true;
+            player.speed = dashSpeed * 1.5; 
+            player.lastGhostAbility = now;
+            player.ghostAbilityCount++;
+
+            // 檢查成就：鬼王降臨
+            if (player.ghostAbilityCount >= 3) {
+                unlockAchievement('ghost_king');
+            }
+            
+            // 召喚 3 個小兵
+            const target = (player === p1) ? p2 : p1;
+            for (let i = 0; i < 3; i++) {
+                activeMinions.push({
+                    x: player.x + (Math.random() - 0.5) * 40,
+                    y: player.y + (Math.random() - 0.5) * 40,
+                    speed: 6,
+                    size: 30,
+                    target: target,
+                    life: 5000 // 5 秒後消失
+                });
+            }
+
+            setTimeout(() => {
+                player.isGhostLunging = false;
+                player.speed = baseSpeed;
+            }, 400); 
+        }
+        window.addEventListener("keyup", e => keys[e.code] = false);
+        window.addEventListener("blur", () => {
+            // 當視窗失去焦點時,清除所有按鍵紀錄,防止玩家「自動移動」
+            for (let key in keys) keys[key] = false;
+        });
+
+        function useSkill(user, target) {
+            if (matchOver || !user.currentSkill || user.isFrozen) return;
+            
+            const skillId = user.currentSkill.id;
+            const skillName = user.currentSkill.name;
+            
+            // 施放動畫：漂浮文字
+            activeTexts.push({
+                x: user.x + playerSize / 2,
+                y: user.y,
+                text: skillName,
+                color: user.currentSkill.color,
+                life: 60
+            });
+
+            // 施放動畫：圓環脈衝
+            for (let i = 0; i < 10; i++) {
+                activeParticles.push({
+                    x: user.x + playerSize / 2,
+                    y: user.y + playerSize / 2,
+                    vx: (Math.random() - 0.5) * 10,
+                    vy: (Math.random() - 0.5) * 10,
+                    size: Math.random() * 5 + 2,
+                    color: user.currentSkill.color,
+                    life: 30
+                });
+            }
+
+            user.currentSkill = null; // 用完即消失
+            
+            if (skillId === 'speed') {
+                user.speed = baseSpeed * 1.8;
+                clearTimeout(user.speedTimer);
+                user.speedTimer = setTimeout(() => { user.speed = baseSpeed; }, 5000);
+            } else if (skillId === 'freeze') {
+                target.isFrozen = true;
+                createExplosion(target.x + playerSize / 2, target.y + playerSize / 2, "#00ced1", 30);
+                setTimeout(() => { target.isFrozen = false; }, 2000);
+            } else if (skillId === 'invisible') {
+                user.isInvisible = true;
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#bdc3c7", 15);
+                setTimeout(() => { user.isInvisible = false; }, 3000);
+            } else if (skillId === 'teleport') {
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#9b59b6", 20);
+                let tx, ty;
+                do {
+                    tx = Math.random() * (canvas.width - playerSize);
+                    ty = Math.random() * (canvas.height - playerSize);
+                } while (checkObstacleCollision(tx, ty));
+                user.x = tx; user.y = ty;
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#9b59b6", 20);
+            } else if (skillId === 'shield') {
+                user.isShielded = true;
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#e67e22", 20);
+                setTimeout(() => { user.isShielded = false; }, 3000);
+            } else if (skillId === 'trap') {
+                activeTraps.push({ x: user.x + playerSize/4, y: user.y + playerSize/4, size: 30, owner: user });
+            } else if (skillId === 'confuse') {
+                target.isConfused = true;
+                clearTimeout(target.confusionTimer);
+                target.confusionTimer = setTimeout(() => { target.isConfused = false; }, 4000);
+            } else if (skillId === 'wall') {
+                // 在身後建立一道長牆體
+                const wallThickness = 30;
+                const wallLength = 250;
+                let wall = { x: 0, y: 0, w: 0, h: 0 };
+                
+                // 預設朝向 (如果玩家沒動)
+                if (user.lastDirX === 0 && user.lastDirY === 0) user.lastDirY = 1;
+
+                if (user.lastDirX !== 0) { // 左右移動 -> 生成垂直牆
+                    wall.w = wallThickness;
+                    wall.h = wallLength;
+                    wall.x = user.x - (user.lastDirX * 60); // 放在玩家後方
+                    wall.y = user.y - (wallLength / 2) + (playerSize / 2);
+                } else { // 上下移動 -> 生成水平牆
+                    wall.w = wallLength;
+                    wall.h = wallThickness;
+                    wall.x = user.x - (wallLength / 2) + (playerSize / 2);
+                    wall.y = user.y - (user.lastDirY * 60); // 放在玩家後方
+                }
+                
+                tempObstacles.push(wall);
+                setTimeout(() => {
+                    tempObstacles = tempObstacles.filter(w => w !== wall);
+                }, 5000);
+            } else if (skillId === 'flash') {
+                target.isBlinded = true;
+                target.speed = baseSpeed * 0.5;
+                setTimeout(() => { 
+                    target.isBlinded = false; 
+                    target.speed = p2IsAI && target === p2 ? aiSpeed : baseSpeed;
+                }, 3000);
+            } else if (skillId === 'clone') {
+                for (let i = 0; i < 2; i++) {
+                    activeClones.push({
+                        x: user.x, y: user.y,
+                        vx: (Math.random() - 0.5) * 15,
+                        vy: (Math.random() - 0.5) * 15,
+                        color: user.color,
+                        img: user === p1 ? imgP1 : imgP2,
+                        loaded: user === p1 ? p1Loaded : p2Loaded,
+                        owner: user,
+                        life: 5000 // 5 秒
+                    });
+                }
+                setTimeout(() => {
+                    activeClones = activeClones.filter(c => c.owner !== user);
+                }, 5000);
+            } else if (skillId === 'pursuit') {
+                user.pursuitTimer = 4000; // 4 秒追蹤
+            } else if (skillId === 'exchange') {
+                // 位置交換
+                const tempX = user.x;
+                const tempY = user.y;
+                user.x = target.x;
+                user.y = target.y;
+                target.x = tempX;
+                target.y = tempY;
+            } else if (skillId === 'repel') {
+                // 衝擊波：將對手彈開
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#34495e", 40);
+                const dx = target.x - user.x;
+                const dy = target.y - user.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist > 0) {
+                    const force = 300;
+                    let nextX = target.x + (dx / dist) * force;
+                    let nextY = target.y + (dy / dist) * force;
+                    // 簡單邊界檢查
+                    target.x = Math.max(0, Math.min(canvas.width - playerSize, nextX));
+                    target.y = Math.max(0, Math.min(canvas.height - playerSize, nextY));
+                }
+            } else if (skillId === 'magnet') {
+                // 磁力抓取：將對手拉近
+                createExplosion(target.x + playerSize / 2, target.y + playerSize / 2, "#d35400", 30);
+                const dx = user.x - target.x;
+                const dy = user.y - target.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist > 50) {
+                    const pull = 400;
+                    let nextX = target.x + (dx / dist) * pull;
+                    let nextY = target.y + (dy / dist) * pull;
+                    target.x = Math.max(0, Math.min(canvas.width - playerSize, nextX));
+                    target.y = Math.max(0, Math.min(canvas.height - playerSize, nextY));
+                }
+            } else if (skillId === 'timestop') {
+                // 時間停止：凍結對手
+                createExplosion(canvas.width / 2, canvas.height / 2, "#3498db", 100);
+                target.isFrozen = true;
+                setTimeout(() => { target.isFrozen = false; }, 1500);
+            } else if (skillId === 'siphon') {
+                // 速度吸取：我方變快，敵方變慢
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#8e44ad", 20);
+                createExplosion(target.x + playerSize / 2, target.y + playerSize / 2, "#8e44ad", 20);
+                user.speed = baseSpeed * 1.5;
+                target.speed = baseSpeed * 0.5;
+                setTimeout(() => {
+                    user.speed = baseSpeed;
+                    target.speed = p2IsAI && target === p2 ? aiSpeed : baseSpeed;
+                }, 4000);
+            } else if (skillId === 'smoke') {
+                // 煙霧彈：在對手位置產生大範圍遮擋
+                createExplosion(target.x + playerSize / 2, target.y + playerSize / 2, "#7f8c8d", 50);
+                target.isBlinded = true;
+                setTimeout(() => { target.isBlinded = false; }, 4000);
+            } else if (skillId === 'gravity') {
+                // 重力場：全場對手大幅減速
+                createExplosion(canvas.width / 2, canvas.height / 2, "#2c3e50", 60);
+                target.speed = baseSpeed * 0.3;
+                setTimeout(() => { 
+                    target.speed = p2IsAI && target === p2 ? aiSpeed : baseSpeed;
+                }, 5000);
+            } else if (skillId === 'bomb') {
+                // 遙控炸彈
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#e74c3c", 10);
+                activeBombs.push({
+                    x: user.x + playerSize / 2,
+                    y: user.y + playerSize / 2,
+                    timer: 3000,
+                    owner: user
+                });
+            } else if (skillId === 'shrink') {
+                // 縮小術
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#3498db", 20);
+                user.isShrunk = true;
+                user.speed = baseSpeed * 1.3;
+                setTimeout(() => {
+                    user.isShrunk = false;
+                    user.speed = baseSpeed;
+                    createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#3498db", 20);
+                }, 6000);
+            } else if (skillId === 'blackhole') {
+                // 小型黑洞
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#000000", 30);
+                activeBlackHoles.push({
+                    x: user.x + playerSize / 2,
+                    y: user.y + playerSize / 2,
+                    duration: 3000
+                });
+            } else if (skillId === 'heal') {
+                // 急救包
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#2ecc71", 40);
+                user.lives = Math.min(3, user.lives + 1);
+                statusEl.innerText = `${user.name} 恢復了生命！`;
+            } else if (skillId === 'turbo') {
+                // 連續衝刺
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#f1c40f", 30);
+                user.hasTurbo = true;
+                setTimeout(() => { user.hasTurbo = false; }, 5000);
+            } else if (skillId === 'icefloor') {
+                // 結冰地面
+                const patchCount = 5;
+                for (let i = 0; i < patchCount; i++) {
+                    setTimeout(() => {
+                        createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#aed6f1", 5);
+                        activeIcePatches.push({
+                            x: user.x,
+                            y: user.y,
+                            duration: 5000
+                        });
+                    }, i * 200);
+                }
+            } else if (skillId === 'meteor') {
+                // 召喚隕石
+                createExplosion(canvas.width / 2, canvas.height / 2, "#d35400", 40);
+                for (let i = 0; i < 5; i++) {
+                    setTimeout(() => {
+                        activeMeteors.push({
+                            x: Math.random() * canvas.width,
+                            y: Math.random() * canvas.height,
+                            radius: 0,
+                            maxRadius: 80,
+                            state: 'falling', // falling, exploding
+                            timer: 1000
+                        });
+                    }, i * 500);
+                }
+            } else if (skillId === 'reflect') {
+                // 反擊護盾
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#f39c12", 25);
+                user.isReflecting = true;
+                setTimeout(() => { user.isReflecting = false; }, 3000);
+            } else if (skillId === 'slow') {
+                // 全場減速
+                createExplosion(canvas.width / 2, canvas.height / 2, "#7d3c98", 50);
+                target.speed = baseSpeed * 0.5;
+                setTimeout(() => {
+                    target.speed = p2IsAI && target === p2 ? aiSpeed : baseSpeed;
+                }, 5000);
+            } else if (skillId === 'ultimate') {
+                createExplosion(user.x + playerSize / 2, user.y + playerSize / 2, "#000000", 100);
+                if (user.isIt) {
+                    // 鬼使用：下一次碰撞直接勝利
+                    user.hasInstakill = true;
+                    statusEl.innerText = `${user.name} 啟動了終極裁決！下一擊必勝！`;
+                    setTimeout(() => { user.hasInstakill = false; }, 8000); // 8秒時效
+                } else {
+                    // 人類使用：直接贏下這一局
+                    endRound(user === p1 ? 1 : 2, "人類使用了黃金鑰匙，直接逃脫勝利！");
+                }
+            }
+            updateSkillUI();
+        }
+
+        function createExplosion(x, y, color, count = 20) {
+            for (let i = 0; i < count; i++) {
+                activeParticles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 15,
+                    vy: (Math.random() - 0.5) * 15,
+                    size: Math.random() * 8 + 3,
+                    color: color,
+                    life: 40
+                });
+            }
+        }
+
+        function updateSkillUI() {
+            const s1 = p1.currentSkill ? p1.currentSkill.name : "無";
+            const s2 = p2.currentSkill ? p2.currentSkill.name : "無";
+            document.getElementById("skillStatus").innerText = `技能：[C/Space] 衝刺 | [E] P1: ${s1} | [Enter] P2: ${s2}`;
+        }
+
+        function startRound() {
+            matchOver = false;
+            timeLeft = roundTimeLimit;
+            skillPackages = [];
+            activeTraps = [];
+            activeClones = [];
+            activeMinions = [];
+            activeBombs = [];
+            activeBlackHoles = [];
+            activeIcePatches = [];
+            activeMeteors = [];
+            activeParticles = [];
+            activeTexts = [];
+            tempObstacles = []; 
+            // 重置按鍵紀錄,防止上一局或開始前的按鍵殘留
+            for (let key in keys) keys[key] = false;
+            
+            p1.currentSkill = null;
+            p2.currentSkill = null;
+            p1.speed = baseSpeed; // 重置速度
+            p2.speed = p2IsAI ? aiSpeed : baseSpeed; // Nerf: 如果是 AI, 使用較慢的速度
+            p1.isFrozen = false; p2.isFrozen = false;
+            p1.isInvisible = false; p2.isInvisible = false;
+            p1.isShielded = false; p2.isShielded = false;
+            p1.isConfused = false; p2.isConfused = false;
+            p1.pursuitTimer = 0; p2.pursuitTimer = 0;
+            p1.hasInstakill = false; p2.hasInstakill = false;
+            p1.lives = 3; p2.lives = 3;
+            p1.dashCount = 0; p2.dashCount = 0;
+            p1.ghostAbilityCount = 0; p2.ghostAbilityCount = 0;
+            updateSkillUI();
+            
+            // 決定誰是鬼：第一、三局 P1，第二局 P2
+            p1.isIt = (currentRound % 2 !== 0);
+            p2.isIt = !p1.isIt;
+            
+            const map = maps[currentMapIndex];
+            p1.x = map.p1Start.x; p1.y = map.p1Start.y;
+            p2.x = map.p2Start.x; p2.y = map.p2Start.y;
+            
+            roundNumEl.innerText = currentRound;
+            updateStatus();
+            
+            clearInterval(gameTimer);
+            gameTimer = setInterval(() => {
+                if (!matchOver) {
+                    timeLeft--;
+                    timerEl.innerText = timeLeft;
+                    
+                    // 每遊玩 1 秒加 10 分 (不論是否為鬼)
+                    p1PlayTimeScore += 10;
+                    if (survivalScoreEl) survivalScoreEl.innerText = p1PlayTimeScore;
+
+                    if (timeLeft <= 0) endRound(p1.isIt ? 2 : 1, "時間到！人類勝利！");
+                }
+            }, 1000);
+        }
+
+        function endRound(winnerNum, reason, fromNetwork = false) {
+            matchOver = true;
+            clearInterval(gameTimer);
+
+            // 如果是線上模式，且不是從網路收到的，則發送給伺服器
+            if (isOnlineMode && socket && !fromNetwork) {
+                socket.emit('tag-event', { roomID: currentRoomID, winnerNum, reason });
+            }
+            
+            // 檢查成就：逃脫專家 (身為人類撐到時間結束)
+            if (reason.includes("時間到")) {
+                unlockAchievement('pro_escapist');
+            }
+
+            // 檢查成就：完美閃避 (人類獲勝且滿血)
+            let human = p1.isIt ? p2 : p1;
+            if ((winnerNum === 1 && !p1.isIt && p1.lives === 3) || 
+                (winnerNum === 2 && !p2.isIt && p2.lives === 3)) {
+                unlockAchievement('perfect_win');
+            }
+
+            if (winnerNum === 1) scores.p1++;
+            else scores.p2++;
+            
+            score1El.innerText = scores.p1;
+            score2El.innerText = scores.p2;
+            
+            if (scores.p1 >= 2 || scores.p2 >= 2) {
+                const finalWinnerNum = scores.p1 >= 2 ? 1 : 2;
+                statusEl.innerText = `${reason} 比賽結束！玩家 ${finalWinnerNum} 最終勝利 (3戰2勝)！`;
+                
+                // 自動傳送數據到排行榜 (累加模式)
+                const username = localStorage.getItem("username");
+                if (username) {
+                    // 提交本次遊戲累積的遊玩分數
+                    submitScore(username, p1PlayTimeScore);
+                    p1PlayTimeScore = 0; // 提交後重置本次計分，避免重複計算
+                }
+                return;
+            }
+            
+            statusEl.innerText = `${reason} 玩家 ${winnerNum} 拿下這一局！`;
+            setTimeout(() => {
+                currentRound++;
+                startRound();
+            }, 2000);
+        }
+
+        function updateStatus() {
+            let ghostName = p1.isIt ? "玩家 1" : "玩家 2";
+            statusEl.innerText = `比賽進行中 | 鬼：${ghostName}`;
+            statusEl.style.color = p1.isIt ? p1.color : p2.color;
+        }
+
+        function resetMatch() {
+            scores = { p1: 0, p2: 0 };
+            p1PlayTimeScore = 0; // 重置本次遊玩分數
+            if (survivalScoreEl) survivalScoreEl.innerText = 0;
+            currentRound = 1;
+            score1El.innerText = 0;
+            score2El.innerText = 0;
+            startRound();
+        }
+        resetBtn.onclick = resetMatch;
+
+        aiToggleBtn.onclick = () => {
+            p2IsAI = !p2IsAI;
+            localStorage.setItem("setting_ai", p2IsAI); // 儲存狀態
+            const text = p2IsAI ? "P2 模式: 機器人控制" : "P2 模式: 手動控制";
+            aiToggleBtn.innerText = text;
+            welcomeAiBtn.innerText = text;
+            aiToggleBtn.style.backgroundColor = p2IsAI ? "#d1f2eb" : "#eee";
+        };
+        welcomeAiBtn.onclick = aiToggleBtn.onclick;
+
+        // --- 線上對戰邏輯 ---
+        const roomInput = document.getElementById("roomInput");
+        const joinRoomBtn = document.getElementById("joinRoomBtn");
+
+        joinRoomBtn.onclick = () => {
+            const roomID = roomInput.value.trim();
+            const username = localStorage.getItem("username") || "玩家";
+            if (!roomID) return alert("請輸入房間號碼！");
+
+            if (!socket) {
+                socket = io(); // 初始化 socket
+                
+                socket.on('init-player', ({ role, players }) => {
+                    myRole = role;
+                    isOnlineMode = true;
+                    p2IsAI = false; // 線上模式強制關閉 AI
+                    alert(`成功進入房間！你是玩家 ${role === 'p1' ? '1' : '2'}`);
+                    hideAllScreens(); // 進入房間後隱藏所有介面並開始
+                    startRound();
+                });
+
+                socket.on('player-joined', (player) => {
+                    console.log("新玩家加入:", player);
+                    // 如果我是 P1，這就是我的對手 P2
+                    statusEl.innerText = `玩家 ${player.name} 已加入！`;
+                });
+
+                socket.on('sync-pos', ({ id, x, y }) => {
+                    // 更新對手位置
+                    if (myRole === 'p1') {
+                        p2.x = x; p2.y = y;
+                    } else {
+                        p1.x = x; p1.y = y;
+                    }
+                });
+
+                socket.on('round-ended', ({ winnerNum, reason }) => {
+                    endRound(winnerNum, reason, true); // true 表示是由伺服器同步的結束
+                });
+
+                socket.on('player-left', (id) => {
+                    alert("對手已離開房間");
+                    location.reload(); // 簡單處理：重新整理
+                });
+            }
+
+            currentRoomID = roomID;
+            socket.emit('join-room', { roomID, name: username });
+        };
+
+        // 初始化 AI 狀態
+        if (localStorage.getItem("setting_ai") === "true") {
+            p2IsAI = true;
+            aiToggleBtn.innerText = "P2 模式: 機器人控制";
+            welcomeAiBtn.innerText = "P2 模式: 機器人控制";
+            aiToggleBtn.style.backgroundColor = "#d1f2eb";
+        }
+
+        mapChangeBtn.onclick = () => {
+            currentMapIndex = (currentMapIndex + 1) % maps.length;
+            const text = `地圖: ${maps[currentMapIndex].name}`;
+            mapChangeBtn.innerText = text;
+            welcomeMapBtn.innerText = text;
+            resetMatch();
+        };
+        welcomeMapBtn.onclick = mapChangeBtn.onclick;
+
+        perspectiveBtn.onclick = () => {
+            canvas.classList.toggle("mode-3d");
+            const is3D = canvas.classList.contains("mode-3d");
+            localStorage.setItem("setting_3d", is3D); // 儲存狀態
+            perspectiveBtn.innerText = `切換 3D 視角: ${is3D ? "開啟" : "關閉"}`;
+            perspectiveBtn.style.backgroundColor = is3D ? "#a569bd" : "#ebdef0";
+            perspectiveBtn.style.color = is3D ? "white" : "black";
+        };
+
+        // 初始化 3D 狀態
+        if (localStorage.getItem("setting_3d") === "true") {
+            canvas.classList.add("mode-3d");
+            perspectiveBtn.innerText = "切換 3D 視角: 開啟";
+            perspectiveBtn.style.backgroundColor = "#a569bd";
+            perspectiveBtn.style.color = "white";
+        }
+
+        function handleDash(player, keyCode) {
+            const now = Date.now();
+            // 判斷是否觸發衝刺：手動按鍵或 AI 觸發
+            let dashTriggered = keys[keyCode] || (keyCode === "Space_AI_Trigger");
+            
+            const canDash = player.hasTurbo || (now - player.lastDash > dashCooldown);
+
+            if (dashTriggered && canDash) {
+                player.isDashing = true;
+                player.speed = dashSpeed;
+                player.lastDash = now;
+                player.dashCount++;
+
+                // 檢查成就：忍者反應
+                if (player.dashCount >= 10) {
+                    unlockAchievement('ninja_reflex');
+                }
+
+                // 衝刺粒子尾跡
+                for(let i=0; i<5; i++) {
+                    activeParticles.push({
+                        x: player.x + playerSize / 2,
+                        y: player.y + playerSize / 2,
+                        vx: (Math.random() - 0.5) * 5,
+                        vy: (Math.random() - 0.5) * 5,
+                        size: Math.random() * 4 + 1,
+                        color: player.color,
+                        life: 20
+                    });
+                }
+                setTimeout(() => {
+                    player.isDashing = false;
+                    player.speed = player.isShrunk ? baseSpeed * 1.3 : baseSpeed;
+                }, dashDuration);
+            }
+        }
+
+        function update() {
+            if (matchOver) return;
+
+            const now = Date.now();
+            let isInvulnerable = (now - lastTagTime < 2000); // 抓到後 2 秒保護時間
+
+            // 更新粒子
+            activeParticles = activeParticles.filter(p => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life--;
+                return p.life > 0;
+            });
+
+            // 更新漂浮文字
+            activeTexts = activeTexts.filter(t => {
+                t.y -= 1; // 向上漂浮
+                t.life--;
+                return t.life > 0;
+            });
+
+            // 更新炸彈
+            activeBombs = activeBombs.filter(bomb => {
+                bomb.timer -= 16;
+                if (bomb.timer <= 0) {
+                    createExplosion(bomb.x, bomb.y, "#e74c3c", 40);
+                    // 爆炸：震開周圍玩家
+                    [p1, p2].forEach(p => {
+                        const dx = p.x + playerSize / 2 - bomb.x;
+                        const dy = p.y + playerSize / 2 - bomb.y;
+                        const dist = Math.hypot(dx, dy);
+                        if (dist < 200) {
+                            const force = (200 - dist) / 10;
+                            p.x += (dx / dist) * force * 15;
+                            p.y += (dy / dist) * force * 15;
+                        }
+                    });
+                    return false;
+                }
+                return true;
+            });
+
+            // 更新黑洞
+            activeBlackHoles = activeBlackHoles.filter(bh => {
+                bh.duration -= 16;
+                if (bh.duration > 0) {
+                    [p1, p2].forEach(p => {
+                        const dx = bh.x - (p.x + playerSize / 2);
+                        const dy = bh.y - (p.y + playerSize / 2);
+                        const dist = Math.hypot(dx, dy);
+                        if (dist < 300) {
+                            p.x += (dx / dist) * 3;
+                            p.y += (dy / dist) * 3;
+                        }
+                    });
+                    return true;
+                }
+                return false;
+            });
+
+            // 更新冰面
+            activeIcePatches = activeIcePatches.filter(patch => {
+                patch.duration -= 16;
+                return patch.duration > 0;
+            });
+
+            // 更新隕石
+            activeMeteors = activeMeteors.filter(m => {
+                if (m.state === 'falling') {
+                    m.timer -= 16;
+                    if (m.timer <= 0) {
+                        m.state = 'exploding';
+                        m.timer = 500;
+                    }
+                } else {
+                    m.timer -= 16;
+                    m.radius += 5;
+                    // 碰撞檢測
+                    [p1, p2].forEach(p => {
+                        const dx = p.x + playerSize / 2 - m.x;
+                        const dy = p.y + playerSize / 2 - m.y;
+                        if (Math.hypot(dx, dy) < m.radius + playerSize / 2) {
+                            p.isFrozen = true;
+                            setTimeout(() => { p.isFrozen = false; }, 1000);
+                        }
+                    });
+                }
+                return m.timer > 0 || m.state === 'falling';
+            });
+
+            // 更新分身
+            activeClones.forEach(c => {
+                c.x += c.vx;
+                c.y += c.vy;
+                if (c.x < 0 || c.x > canvas.width - playerSize) c.vx *= -1;
+                if (c.y < 0 || c.y > canvas.height - playerSize) c.vy *= -1;
+                if (checkObstacleCollision(c.x, c.y)) {
+                    c.vx *= -1; c.vy *= -1;
+                }
+            });
+
+            // 更新鬼的小兵
+            activeMinions = activeMinions.filter(m => {
+                m.life -= 16; // 假設 60fps
+                if (m.life <= 0) return false;
+
+                // 朝目標移動
+                const dx = (m.target.x + playerSize / 2) - (m.x + m.size / 2);
+                const dy = (m.target.y + playerSize / 2) - (m.y + m.size / 2);
+                const dist = Math.hypot(dx, dy);
+                if (dist > 5) {
+                    let nextX = m.x + (dx / dist) * m.speed;
+                    let nextY = m.y + (dy / dist) * m.speed;
+                    // 小兵也要避障
+                    if (!checkObstacleCollision(nextX, nextY)) {
+                        m.x = nextX;
+                        m.y = nextY;
+                    }
+                }
+
+                // 碰撞檢測 (小兵抓人)
+                if (!isInvulnerable && !m.target.isShielded && 
+                    Math.abs(m.x - m.target.x) < (m.size + playerSize) / 2 &&
+                    Math.abs(m.y - m.target.y) < (m.size + playerSize) / 2) {
+                    
+                    lastTagTime = Date.now();
+                    m.target.lives--;
+                    if (m.target.lives <= 0) {
+                        endRound(p1.isIt ? 1 : 2, "被小兵抓到了！鬼勝利！");
+                    } else {
+                        statusEl.innerText = `被小兵抓到了！人類剩餘 ${m.target.lives} 次機會！`;
+                    }
+                    return false; // 抓到後小兵消失
+                }
+                return true;
+            });
+
+            // 玩家 1 移動邏輯 (WASD)
+            if (!p1.isFrozen && (!isOnlineMode || myRole === 'p1')) {
+                let dx = 0, dy = 0;
+                let moveDir = p1.isConfused ? -1 : 1;
+                
+                // 檢查是否在冰面上
+                let onIce = activeIcePatches.some(patch => 
+                    Math.abs(p1.x + playerSize/2 - patch.x) < 50 && Math.abs(p1.y + playerSize/2 - patch.y) < 50
+                );
+
+                if (p1.pursuitTimer > 0) {
+                    p1.pursuitTimer -= 16;
+                    const adx = (p2.x + playerSize / 2) - (p1.x + playerSize / 2);
+                    const ady = (p2.y + playerSize / 2) - (p1.y + playerSize / 2);
+                    const dist = Math.hypot(adx, ady);
+                    if (dist > 5) {
+                        dx = (adx / dist) * p1.speed * 1.2;
+                        dy = (ady / dist) * p1.speed * 1.2;
+                    }
+                } else {
+                    if (keys["KeyW"]) { dy -= p1.speed * moveDir; p1.lastDirX = 0; p1.lastDirY = -1; }
+                    if (keys["KeyS"]) { dy += p1.speed * moveDir; p1.lastDirX = 0; p1.lastDirY = 1; }
+                    if (keys["KeyA"]) { dx -= p1.speed * moveDir; p1.lastDirX = -1; p1.lastDirY = 0; }
+                    if (keys["KeyD"]) { dx += p1.speed * moveDir; p1.lastDirX = 1; p1.lastDirY = 0; }
+                }
+
+                if (onIce) {
+                    // 慣性移動
+                    p1.vx = (p1.vx || 0) * 0.95 + dx * 0.1;
+                    p1.vy = (p1.vy || 0) * 0.95 + dy * 0.1;
+                    dx = p1.vx; dy = p1.vy;
+                } else {
+                    p1.vx = 0; p1.vy = 0;
+                }
+
+                // 門檻檢查：如果要移動的距離很小，那就不要動
+                if (Math.hypot(dx, dy) < 0.5) { dx = 0; dy = 0; }
+
+                // 步進式碰撞檢測：將移動分解為小步，防止高速穿牆
+                let steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 5);
+                for (let i = 0; i < steps; i++) {
+                    let stepX = dx / steps;
+                    let stepY = dy / steps;
+                    const pSize = p1.isShrunk ? playerSize / 2 : playerSize;
+                    if (!checkObstacleCollision(p1.x + stepX, p1.y, pSize)) p1.x += stepX;
+                    if (!checkObstacleCollision(p1.x, p1.y + stepY, pSize)) p1.y += stepY;
+                }
+                handleDash(p1, "KeyC");
+            }
+
+            // 玩家 2 移動邏輯 (Arrows 或 AI)
+            if (!p2.isFrozen && (!isOnlineMode || myRole === 'p2')) {
+                let moveDir = p2.isConfused ? -1 : 1;
+                let dx = 0, dy = 0;
+
+                // 檢查是否在冰面上
+                let onIce = activeIcePatches.some(patch => 
+                    Math.abs(p2.x + playerSize/2 - patch.x) < 50 && Math.abs(p2.y + playerSize/2 - patch.y) < 50
+                );
+                
+                // 如果是線上模式且我是 P2，強制關閉 AI 邏輯
+                if (isOnlineMode && myRole === 'p2') {
+                    // 手動控制
+                    if (keys["ArrowUp"]) { dy -= p2.speed * moveDir; p2.lastDirX = 0; p2.lastDirY = -1; }
+                    if (keys["ArrowDown"]) { dy += p2.speed * moveDir; p2.lastDirX = 0; p2.lastDirY = 1; }
+                    if (keys["ArrowLeft"]) { dx -= p2.speed * moveDir; p2.lastDirX = -1; p2.lastDirY = 0; }
+                    if (keys["ArrowRight"]) { dx += p2.speed * moveDir; p2.lastDirX = 1; p2.lastDirY = 0; }
+
+                    if (onIce) {
+                        p2.vx = (p2.vx || 0) * 0.95 + dx * 0.1;
+                        p2.vy = (p2.vy || 0) * 0.95 + dy * 0.1;
+                        dx = p2.vx; dy = p2.vy;
+                    } else {
+                        p2.vx = 0; p2.vy = 0;
+                    }
+
+                    // 門檻檢查：如果要移動的距離很小，那就不要動
+                    if (Math.hypot(dx, dy) < 0.5) { dx = 0; dy = 0; }
+
+                    // 步進式碰撞檢測 (P2 手動)
+                    let steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 5);
+                    for (let i = 0; i < steps; i++) {
+                        let stepX = dx / steps;
+                        let stepY = dy / steps;
+                        const pSize = p2.isShrunk ? playerSize / 2 : playerSize;
+                        if (!checkObstacleCollision(p2.x + stepX, p2.y, pSize)) p2.x += stepX;
+                        if (!checkObstacleCollision(p2.x, p2.y + stepY, pSize)) p2.y += stepY;
+                    }
+                    handleDash(p2, "Space");
+                } else if (p2IsAI) {
+                    // --- 終極 FSM 有限狀態機 AI (V8) ---
+                    const pSize = p2.isShrunk ? playerSize / 2 : playerSize;
+                    
+                    // 1. 狀態初始化
+                    if (!p2.fsm) {
+                        p2.fsm = {
+                            state: 'EVADING',
+                            timer: 0,
+                            memory: { path: [], lastPos: {x:0, y:0}, stuckFrames: 0 },
+                            target: null
+                        };
+                    }
+
+                    // 2. 物理感測與記憶更新
+                    if (frameCount % 5 === 0) {
+                        p2.fsm.memory.path.push({x: p2.x, y: p2.y});
+                        if (p2.fsm.memory.path.length > 40) p2.fsm.memory.path.shift();
+                        
+                        if (Math.hypot(p2.x - p2.fsm.memory.lastPos.x, p2.y - p2.fsm.memory.lastPos.y) < 1) {
+                            p2.fsm.memory.stuckFrames++;
+                        } else {
+                            p2.fsm.memory.stuckFrames = 0;
+                        }
+                        p2.fsm.memory.lastPos = {x: p2.x, y: p2.y};
+                    }
+
+                    // 3. 狀態轉換邏輯 (Transitions)
+                    let newState = p2.fsm.state;
+                    const distToP1 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                    const nearestPkg = skillPackages.find(pkg => Math.hypot(p2.x - pkg.x, p2.y - pkg.y) < 400);
+
+                    // 優先權 1: 強制脫困
+                    if (p2.fsm.memory.stuckFrames > 15 || aiStuckTimer > 0) {
+                        newState = 'RECOVERING';
+                    } 
+                    // 優先權 2: 是鬼時進入獵殺
+                    else if (p2.isIt) {
+                        newState = 'CHASING';
+                    } 
+                    // 優先權 3: 人類狀態下的細分
+                    else {
+                        if (distToP1 < 120) {
+                            newState = 'PANIC'; // 命懸一線
+                        } else if (distToP1 < 220) {
+                            newState = 'JUKING'; // 準備假動作
+                        } else if (nearestPkg && distToP1 > 300) {
+                            newState = 'LOOTING'; // 安全且有寶箱
+                            p2.fsm.target = nearestPkg;
+                        } else if (distToP1 > 400 && checkObstacleCollision(p2.x + (p1.x-p2.x)*0.2, p2.y + (p1.y-p2.y)*0.2, pSize)) {
+                            newState = 'LURING'; // 隔牆對峙
+                        } else {
+                            newState = 'EVADING'; // 常規逃跑
+                        }
+                    }
+
+                    // 狀態切換初始化
+                    if (newState !== p2.fsm.state) {
+                        p2.fsm.state = newState;
+                        p2.fsm.timer = 0;
+                        
+                        // 狀態切換視覺提示
+                        if (newState === 'JUKING') activeTexts.push({ text: "⚡ 假動作！", x: p2.x, y: p2.y - 20, color: "#f1c40f", life: 50 });
+                        if (newState === 'PANIC') activeTexts.push({ text: "😱 救命！", x: p2.x, y: p2.y - 20, color: "#e74c3c", life: 50 });
+                        if (newState === 'LURING') activeTexts.push({ text: "🛡️ 隔牆走位", x: p2.x, y: p2.y - 20, color: "#3498db", life: 50 });
+                    }
+
+                    // 4. 狀態執行 (Actions)
+                    let bestDir = null;
+                    let bestScore = -Infinity;
+
+                    switch (p2.fsm.state) {
+                        case 'RECOVERING':
+                            if (aiStuckTimer <= 0) {
+                                aiStuckTimer = 1000;
+                                const angles = [0.25, 0.75, 1.25, 1.75].map(v => v * Math.PI);
+                                aiRandomDir = { x: Math.cos(angles[frameCount%4])*3, y: Math.sin(angles[frameCount%4])*3 };
+                            }
+                            dx = aiRandomDir.x * p2.speed;
+                            dy = aiRandomDir.y * p2.speed;
+                            aiStuckTimer -= 16;
+                            break;
+
+                        case 'PANIC':
+                            // 緊急情況：主動使用技能與衝刺
+                            if (p2.currentSkill && Math.random() < 0.3) useSkill(p2, p1);
+                            if (Math.random() < 0.1) handleDash(p2, "Space_AI_Trigger"); 
+                            // 這裡不 break，繼續執行逃跑移動評分
+
+                        case 'CHASING':
+                        case 'EVADING':
+                        case 'LOOTING':
+                        case 'JUKING':
+                        case 'LURING':
+                            for (let i = 0; i < 16; i++) {
+                                let angle = (i * Math.PI) / 8;
+                                let dirX = Math.cos(angle);
+                                let dirY = Math.sin(angle);
+                                let checkDist = 260;
+                                let isBlocked = false;
+                                let wallDist = checkDist;
+
+                                const sensorOffsets = [-0.4, 0, 0.4].map(o => o * pSize);
+                                for (let d = 20; d <= checkDist; d += 40) {
+                                    for (let offset of sensorOffsets) {
+                                        if (checkObstacleCollision(p2.x + dirX*d - dirY*offset, p2.y + dirY*d + dirX*offset, pSize)) {
+                                            isBlocked = true;
+                                            wallDist = d;
+                                            break;
+                                        }
+                                    }
+                                    if (isBlocked) break;
+                                }
+
+                                let score = 0;
+                                let futureX = p2.x + dirX * p2.speed * 10;
+                                let futureY = p2.y + dirY * p2.speed * 10;
+                                let dToP1 = Math.hypot(futureX - p1.x, futureY - p1.y);
+
+                                if (p2.fsm.state === 'CHASING') {
+                                    score = 10000 - dToP1;
+                                    if (isBlocked) score -= (checkDist - wallDist) * 150;
+                                } else if (p2.fsm.state === 'EVADING' || p2.fsm.state === 'PANIC') {
+                                    score = dToP1 * 5;
+                                    if (isBlocked) score -= 30000;
+                                } else if (p2.fsm.state === 'JUKING') {
+                                    const angToP1 = Math.atan2(p1.y - p2.y, p1.x - p2.x);
+                                    const diff = Math.abs(angle - (angToP1 + Math.PI/2)) % (Math.PI*2);
+                                    const scoreDiff = diff > Math.PI ? Math.PI*2-diff : diff;
+                                    score = (Math.PI - scoreDiff) * 5000; 
+                                    if (isBlocked) score -= 20000;
+                                } else if (p2.fsm.state === 'LURING') {
+                                    score = dToP1; 
+                                    if (isBlocked && wallDist > 60) score += 8000; 
+                                    if (wallDist < 40) score -= 15000;
+                                } else if (p2.fsm.state === 'LOOTING') {
+                                    const dToPkg = Math.hypot(futureX - p2.fsm.target.x, futureY - p2.fsm.target.y);
+                                    score = 30000 - dToPkg;
+                                    if (isBlocked) score -= 15000;
+                                }
+
+                                p2.fsm.memory.path.slice(-15).forEach(pos => {
+                                    if (Math.hypot(futureX - pos.x, futureY - pos.y) < 80) score -= 4000;
+                                });
+
+                                if (p2.lastDirX) {
+                                    score += (dirX * p2.lastDirX + dirY * p2.lastDirY) * 3000;
+                                }
+
+                                if (score > bestScore) {
+                                    bestScore = score;
+                                    bestDir = { x: dirX, y: dirY };
+                                }
+                            }
+                            if (bestDir) {
+                                dx = bestDir.x * p2.speed;
+                                dy = bestDir.y * p2.speed;
+                            }
+                            break;
+                    }
+
+                    // 5. 物理移動
+                    if (dx !== 0 || dy !== 0) {
+                        // 門檻檢查：如果要移動的距離很小，那就不要動
+                        if (Math.hypot(dx, dy) < 0.5) { dx = 0; dy = 0; }
+                        
+                        if (dx !== 0 || dy !== 0) {
+                            let mag = Math.hypot(dx, dy);
+                            p2.lastDirX = dx / mag; p2.lastDirY = dy / mag;
+                            
+                            let steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 3);
+                            for (let i = 0; i < steps; i++) {
+                                let sx = dx / steps, sy = dy / steps;
+                                if (!checkObstacleCollision(p2.x + sx, p2.y, pSize)) p2.x += sx;
+                                if (!checkObstacleCollision(p2.x, p2.y + sy, pSize)) p2.y += sy;
+                            }
+                        }
+                    }
+
+                    // 6. 技能觸發
+                    if (p2.isIt && Math.hypot(p2.x-p1.x, p2.y-p1.y) < 250 && Math.random() < 0.03) useGhostSkill(p2);
+                    if (!p2.isIt && p2.currentSkill && Math.random() < 0.1) useSkill(p2, p1);
+                } else {
+                    // 手動控制
+                    if (keys["ArrowUp"]) { dy -= p2.speed * moveDir; p2.lastDirX = 0; p2.lastDirY = -1; }
+                    if (keys["ArrowDown"]) { dy += p2.speed * moveDir; p2.lastDirX = 0; p2.lastDirY = 1; }
+                    if (keys["ArrowLeft"]) { dx -= p2.speed * moveDir; p2.lastDirX = -1; p2.lastDirY = 0; }
+                    if (keys["ArrowRight"]) { dx += p2.speed * moveDir; p2.lastDirX = 1; p2.lastDirY = 0; }
+
+                    if (onIce) {
+                        p2.vx = (p2.vx || 0) * 0.95 + dx * 0.1;
+                        p2.vy = (p2.vy || 0) * 0.95 + dy * 0.1;
+                        dx = p2.vx; dy = p2.vy;
+                    } else {
+                        p2.vx = 0; p2.vy = 0;
+                    }
+
+                    // 門檻檢查：如果要移動的距離很小，那就不要動
+                    if (Math.hypot(dx, dy) < 0.5) { dx = 0; dy = 0; }
+
+                    // 步進式碰撞檢測 (P2 手動)
+                    let steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 5);
+                    for (let i = 0; i < steps; i++) {
+                        let stepX = dx / steps;
+                        let stepY = dy / steps;
+                        const pSize = p2.isShrunk ? playerSize / 2 : playerSize;
+                        if (!checkObstacleCollision(p2.x + stepX, p2.y, pSize)) p2.x += stepX;
+                        if (!checkObstacleCollision(p2.x, p2.y + stepY, pSize)) p2.y += stepY;
+                    }
+                    handleDash(p2, "Space");
+                }
+            }
+            
+            // 陷阱檢測
+            activeTraps = activeTraps.filter(trap => {
+                if (Math.abs(p1.x + playerSize/2 - (trap.x + trap.size/2)) < (playerSize + trap.size)/2 &&
+                    Math.abs(p1.y + playerSize/2 - (trap.y + trap.size/2)) < (playerSize + trap.size)/2 && trap.owner !== p1) {
+                    p1.isFrozen = true;
+                    setTimeout(() => { p1.isFrozen = false; }, 2000);
+                    return false;
+                }
+                if (Math.abs(p2.x + playerSize/2 - (trap.x + trap.size/2)) < (playerSize + trap.size)/2 &&
+                    Math.abs(p2.y + playerSize/2 - (trap.y + trap.size/2)) < (playerSize + trap.size)/2 && trap.owner !== p2) {
+                    p2.isFrozen = true;
+                    setTimeout(() => { p2.isFrozen = false; }, 2000);
+                    return false;
+                }
+                return true;
+            });
+
+            // 技能包碰撞檢測
+            skillPackages = skillPackages.filter(pkg => {
+                if (Math.abs(p1.x + playerSize/2 - (pkg.x + pkg.size/2)) < (playerSize + pkg.size)/2 &&
+                    Math.abs(p1.y + playerSize/2 - (pkg.y + pkg.size/2)) < (playerSize + pkg.size)/2) {
+                    p1.currentSkill = pkg.skill;
+                    unlockSkill(pkg.skill.id); // 紀錄解鎖技能
+                    updateSkillUI();
+                    return false;
+                }
+                if (Math.abs(p2.x + playerSize/2 - (pkg.x + pkg.size/2)) < (playerSize + pkg.size)/2 &&
+                    Math.abs(p2.y + playerSize/2 - (pkg.y + pkg.size/2)) < (playerSize + pkg.size)/2) {
+                    p2.currentSkill = pkg.skill;
+                    unlockSkill(pkg.skill.id); // 紀錄解鎖技能
+                    updateSkillUI();
+                    return false;
+                }
+                return true;
+            });
+            
+            updateStatus();
+
+            // 碰撞檢測 (鬼抓人)
+            const p1Size = p1.isShrunk ? playerSize / 2 : playerSize;
+            const p2Size = p2.isShrunk ? playerSize / 2 : playerSize;
+
+            if (!isInvulnerable && Math.abs((p1.x + p1Size/2) - (p2.x + p2Size/2)) < (p1Size + p2Size)/2 && 
+                Math.abs((p1.y + p1Size/2) - (p2.y + p2Size/2)) < (p1Size + p2Size)/2) {
+                
+                // 檢查護盾
+                if (p1.isIt && p2.isShielded) return;
+                if (p2.isIt && p1.isShielded) return;
+                
+                // 反擊護盾邏輯
+                if (p1.isIt && p2.isReflecting) {
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    const dist = Math.hypot(dx, dy);
+                    p1.x += (dx / dist) * 400;
+                    p1.y += (dy / dist) * 400;
+                    lastTagTime = now;
+                    return;
+                }
+                if (p2.isIt && p1.isReflecting) {
+                    const dx = p2.x - p1.x;
+                    const dy = p2.y - p1.y;
+                    const dist = Math.hypot(dx, dy);
+                    p2.x += (dx / dist) * 400;
+                    p2.y += (dy / dist) * 400;
+                    lastTagTime = now;
+                    return;
+                }
+
+                lastTagTime = now;
+                let ghost = p1.isIt ? p1 : p2;
+                let human = p1.isIt ? p2 : p1;
+
+                if (ghost.hasInstakill) {
+                    endRound(p1.isIt ? 1 : 2, "終極裁決生效！鬼直接獲勝！");
+                    ghost.hasInstakill = false;
+                    return;
+                }
+
+                human.lives--;
+                createExplosion(human.x + playerSize / 2, human.y + playerSize / 2, "#e74c3c", 50);
+
+                // 檢查成就：抓人高手
+                unlockAchievement('tag_master');
+
+                if (human.lives <= 0) {
+                    endRound(p1.isIt ? 1 : 2, "抓到了！鬼勝利！");
+                } else {
+                    // 重置位置
+                    const map = maps[currentMapIndex];
+                    p1.x = map.p1Start.x; p1.y = map.p1Start.y;
+                    p2.x = map.p2Start.x; p2.y = map.p2Start.y;
+                    statusEl.innerText = `抓到了！人類剩餘 ${human.lives} 次機會！`;
+                    setTimeout(() => { if(!matchOver) updateStatus(); }, 1500);
+                }
+            }
+
+            // 線上同步：發送我的位置
+            if (isOnlineMode && socket && frameCount % 2 === 0) {
+                const myPlayer = myRole === 'p1' ? p1 : p2;
+                socket.emit('update-pos', { roomID: currentRoomID, x: myPlayer.x, y: myPlayer.y });
+            }
+        }
+
+        function drawLives(x, y, player) {
+            const width = 100;
+            ctx.fillStyle = "#eee";
+            ctx.fillRect(x, y, width, 8);
+            // 分成三格
+            ctx.fillStyle = player.color;
+            for(let i=0; i<player.lives; i++) {
+                ctx.fillRect(x + i*34, y, 32, 8);
+            }
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, width, 8);
+        }
+
+        function draw() {
+            ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height); 
+            ctx.fillStyle = "#95a5a6";
+            maps[currentMapIndex].obstacles.forEach(obs => ctx.fillRect(obs.x, obs.y, obs.w, obs.h));
+
+            // 繪製粒子
+            activeParticles.forEach(p => {
+                ctx.globalAlpha = p.life / 40;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+
+            // 繪製漂浮文字
+            ctx.textAlign = "center";
+            activeTexts.forEach(t => {
+                ctx.globalAlpha = t.life / 60;
+                ctx.fillStyle = t.color;
+                ctx.font = "bold 24px Arial";
+                ctx.fillText(t.text, t.x, t.y);
+            });
+            ctx.globalAlpha = 1.0;
+            ctx.textAlign = "left";
+
+            // 繪製暫時性障礙物
+            ctx.fillStyle = "#8b4513"; // 棕色/土色
+            tempObstacles.forEach(obs => {
+                ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+                ctx.strokeStyle = "#5d2e0a";
+                ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+            });
+
+            const now = Date.now();
+            let isInvulnerable = (now - lastTagTime < 2000);
+
+            // 繪製陷阱
+            activeTraps.forEach(trap => {
+                ctx.fillStyle = "#2ecc71";
+                ctx.beginPath();
+                ctx.arc(trap.x + trap.size/2, trap.y + trap.size/2, trap.size/2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = "#27ae60";
+                ctx.stroke();
+            });
+
+            // 繪製技能包
+            skillPackages.forEach(pkg => {
+                ctx.fillStyle = pkg.skill.color;
+                ctx.fillRect(pkg.x, pkg.y, pkg.size, pkg.size);
+                ctx.strokeStyle = "#222";
+                ctx.lineWidth = 2;
+                ctx.strokeRect(pkg.x, pkg.y, pkg.size, pkg.size);
+                ctx.fillStyle = "white";
+                ctx.font = "bold 20px Arial";
+                ctx.fillText("?", pkg.x + 8, pkg.y + 22);
+            });
+
+            // 繪製炸彈
+            activeBombs.forEach(bomb => {
+                ctx.fillStyle = "#e74c3c";
+                ctx.beginPath();
+                ctx.arc(bomb.x, bomb.y, 15, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = "black";
+                ctx.fillRect(bomb.x - 2, bomb.y - 20, 4, 10);
+                // 倒數計時效果
+                ctx.strokeStyle = "white";
+                ctx.beginPath();
+                ctx.arc(bomb.x, bomb.y, 20, 0, (bomb.timer / 3000) * Math.PI * 2);
+                ctx.stroke();
+            });
+
+            // 繪製黑洞
+            activeBlackHoles.forEach(bh => {
+                ctx.fillStyle = "black";
+                ctx.beginPath();
+                ctx.arc(bh.x, bh.y, 40, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = "#8e44ad";
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(bh.x, bh.y, 40 + Math.sin(Date.now() / 100) * 5, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+
+            // 繪製冰面
+            activeIcePatches.forEach(patch => {
+                ctx.fillStyle = "rgba(174, 214, 241, 0.5)";
+                ctx.fillRect(patch.x, patch.y, 50, 50);
+                ctx.strokeStyle = "white";
+                ctx.strokeRect(patch.x, patch.y, 50, 50);
+            });
+
+            // 繪製隕石
+            activeMeteors.forEach(m => {
+                if (m.state === 'falling') {
+                    ctx.fillStyle = "rgba(211, 84, 0, 0.3)";
+                    ctx.beginPath();
+                    ctx.arc(m.x, m.y, 80, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = "#d35400";
+                    ctx.fillText("☄️", m.x - 10, m.y - 400 + (1 - m.timer / 1000) * 400);
+                } else {
+                    ctx.fillStyle = "rgba(231, 76, 60, 0.6)";
+                    ctx.beginPath();
+                    ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+
+            // Player 1
+            const p1DrawSize = p1.isShrunk ? playerSize / 2 : playerSize;
+            const p1Offset = p1.isShrunk ? playerSize / 4 : 0;
+            
+            if (p1.isDashing) { ctx.save(); ctx.shadowBlur = 15; ctx.shadowColor = "white"; }
+            if (!p1.isInvisible) {
+                if (isInvulnerable) ctx.globalAlpha = 0.5; // 無敵時半透明
+                
+                if (p1.isIt && useGhostSkin && ghostLoaded) {
+                    ctx.drawImage(imgGhost, p1.x + p1Offset, p1.y + p1Offset, p1DrawSize, p1DrawSize);
+                } else if (p1.isImg && imgMap[p1.icon]) {
+                    ctx.drawImage(imgMap[p1.icon], p1.x + p1Offset, p1.y + p1Offset, p1DrawSize, p1DrawSize);
+                } else {
+                    ctx.font = `${p1DrawSize}px Arial`;
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(p1.icon || "👤", p1.x + p1Offset + p1DrawSize/2, p1.y + p1Offset + p1DrawSize/2);
+                }
+                ctx.globalAlpha = 1.0;
+            } else {
+                ctx.strokeStyle = p1.color;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(p1.x + p1Offset, p1.y + p1Offset, p1DrawSize, p1DrawSize);
+                ctx.setLineDash([]);
+            }
+            if (p1.isDashing) ctx.restore();
+
+            if (p1.isFrozen) {
+                ctx.fillStyle = "rgba(0, 206, 209, 0.4)";
+                ctx.fillRect(p1.x + p1Offset, p1.y + p1Offset, p1DrawSize, p1DrawSize);
+            }
+            if (p1.isShielded || p1.isReflecting) {
+                ctx.strokeStyle = p1.isReflecting ? "#f39c12" : "#e67e22";
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(p1.x + playerSize/2, p1.y + playerSize/2, playerSize/1.2, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            if (p1.isConfused) {
+                ctx.fillStyle = "black";
+                ctx.font = "20px Arial";
+                ctx.fillText("😵", p1.x + playerSize/2 - 10, p1.y + playerSize/2 + 5);
+            }
+            if (p1.isGhostLunging) {
+                ctx.fillStyle = "rgba(231, 76, 60, 0.5)";
+                ctx.fillRect(p1.x - 10, p1.y - 10, playerSize + 20, playerSize + 20);
+            }
+            if (p1.hasInstakill) {
+                ctx.strokeStyle = "black";
+                ctx.lineWidth = 5;
+                ctx.strokeRect(p1.x - 5, p1.y - 5, playerSize + 10, playerSize + 10);
+            }
+            if (p1.pursuitTimer > 0) {
+                ctx.strokeStyle = "#ff0000";
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.arc(p1.x + playerSize/2, p1.y + playerSize/2, playerSize * 0.8, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            const ratio1 = Math.min(1, (Date.now() - p1.lastDash) / dashCooldown);
+            ctx.fillStyle = "#eee"; ctx.fillRect(p1.x - 20, p1.y - 15, 100, 5);
+            ctx.fillStyle = ratio1 >= 1 ? "#f1c40f" : p1.color; ctx.fillRect(p1.x - 20, p1.y - 15, 100 * ratio1, 5);
+            
+            // 繪製血條 (3格)
+            drawLives(p1.x - 20, p1.y - 25, p1);
+
+            if (p1.isIt) { 
+                ctx.strokeStyle = "#e74c3c"; ctx.lineWidth = 3; ctx.strokeRect(p1.x - 2, p1.y - 2, playerSize + 4, playerSize + 4); 
+                // 鬼技能冷卻條 (紅色)
+                const gRatio = Math.min(1, (Date.now() - p1.lastGhostAbility) / ghostAbilityCD);
+                ctx.fillStyle = "#ffcccc"; ctx.fillRect(p1.x - 20, p1.y - 32, 100, 4);
+                ctx.fillStyle = gRatio >= 1 ? "#ff0000" : "#aa0000"; ctx.fillRect(p1.x - 20, p1.y - 32, 100 * gRatio, 4);
+            }
+
+            // Player 2
+            const p2DrawSize = p2.isShrunk ? playerSize / 2 : playerSize;
+            const p2Offset = p2.isShrunk ? playerSize / 4 : 0;
+
+            if (p2.isDashing) { ctx.save(); ctx.shadowBlur = 15; ctx.shadowColor = "white"; }
+            if (!p2.isInvisible) {
+                if (isInvulnerable) ctx.globalAlpha = 0.5; // 無敵時半透明
+
+                if (p2.isIt && useGhostSkin && ghostLoaded) {
+                    ctx.drawImage(imgGhost, p2.x + p2Offset, p2.y + p2Offset, p2DrawSize, p2DrawSize);
+                } else if (p2.isImg && imgMap[p2.icon]) {
+                    ctx.drawImage(imgMap[p2.icon], p2.x + p2Offset, p2.y + p2Offset, p2DrawSize, p2DrawSize);
+                } else {
+                    ctx.font = `${p2DrawSize}px Arial`;
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(p2.icon || "👤", p2.x + p2Offset + p2DrawSize/2, p2.y + p2Offset + p2DrawSize/2);
+                }
+                ctx.globalAlpha = 1.0;
+            } else {
+                ctx.strokeStyle = p2.color;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(p2.x + p2Offset, p2.y + p2Offset, p2DrawSize, p2DrawSize);
+                ctx.setLineDash([]);
+            }
+            if (p2.isDashing) ctx.restore();
+
+            if (p2.isFrozen) {
+                ctx.fillStyle = "rgba(0, 206, 209, 0.4)";
+                ctx.fillRect(p2.x + p2Offset, p2.y + p2Offset, p2DrawSize, p2DrawSize);
+            }
+            if (p2.isShielded || p2.isReflecting) {
+                ctx.strokeStyle = p2.isReflecting ? "#f39c12" : "#e67e22";
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(p2.x + playerSize/2, p2.y + playerSize/2, playerSize/1.2, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            if (p2.isConfused) {
+                ctx.fillStyle = "black";
+                ctx.font = "20px Arial";
+                ctx.fillText("😵", p2.x + playerSize/2 - 10, p2.y + playerSize/2 + 5);
+            }
+            if (p2.isGhostLunging) {
+                ctx.fillStyle = "rgba(231, 76, 60, 0.5)";
+                ctx.fillRect(p2.x - 10, p2.y - 10, playerSize + 20, playerSize + 20);
+            }
+            if (p2.hasInstakill) {
+                ctx.strokeStyle = "black";
+                ctx.lineWidth = 5;
+                ctx.strokeRect(p2.x - 5, p2.y - 5, playerSize + 10, playerSize + 10);
+            }
+            if (p2.pursuitTimer > 0) {
+                ctx.strokeStyle = "#ff0000";
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.arc(p2.x + playerSize/2, p2.y + playerSize/2, playerSize * 0.8, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            const ratio2 = Math.min(1, (Date.now() - p2.lastDash) / dashCooldown);
+            ctx.fillStyle = "#eee"; ctx.fillRect(p2.x - 20, p2.y - 15, 100, 5);
+            ctx.fillStyle = ratio2 >= 1 ? "#f1c40f" : p2.color; ctx.fillRect(p2.x - 20, p2.y - 15, 100 * ratio2, 5);
+            
+            // 繪製血條 (3格)
+            drawLives(p2.x - 20, p2.y - 25, p2);
+
+            if (p2.isIt) { 
+                ctx.strokeStyle = "#e74c3c"; ctx.lineWidth = 3; ctx.strokeRect(p2.x - 2, p2.y - 2, playerSize + 4, playerSize + 4); 
+                // 鬼技能冷卻條 (紅色)
+                const gRatio = Math.min(1, (Date.now() - p2.lastGhostAbility) / ghostAbilityCD);
+                ctx.fillStyle = "#ffcccc"; ctx.fillRect(p2.x - 20, p2.y - 32, 100, 4);
+                ctx.fillStyle = gRatio >= 1 ? "#ff0000" : "#aa0000"; ctx.fillRect(p2.x - 20, p2.y - 32, 100 * gRatio, 4);
+            }
+
+            // 繪製分身
+            activeClones.forEach(c => {
+                ctx.globalAlpha = 0.6;
+                if (c.loaded) {
+                    ctx.drawImage(c.img, c.x, c.y, playerSize, playerSize);
+                } else {
+                    ctx.fillStyle = c.color;
+                    ctx.fillRect(c.x, c.y, playerSize, playerSize);
+                }
+                ctx.globalAlpha = 1.0;
+            });
+
+            // 繪製鬼的小兵
+            activeMinions.forEach(m => {
+                ctx.fillStyle = "#000"; // 小兵是黑色的
+                ctx.beginPath();
+                ctx.arc(m.x + m.size / 2, m.y + m.size / 2, m.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+                // 畫眼睛
+                ctx.fillStyle = "#ff0000";
+                ctx.fillRect(m.x + m.size/4, m.y + m.size/4, 4, 4);
+                ctx.fillRect(m.x + m.size*3/4 - 4, m.y + m.size/4, 4, 4);
+            });
+
+            // 繪製閃光彈效果 ( blinding )
+            if (p1.isBlinded || p2.isBlinded) {
+                const blindedPlayer = p1.isBlinded ? p1 : p2;
+                ctx.save();
+                ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+                // 在被閃到的玩家周圍畫一個大圓形遮擋視線
+                ctx.beginPath();
+                ctx.arc(blindedPlayer.x + playerSize/2, blindedPlayer.y + playerSize/2, 400, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function gameLoop() { 
+            frameCount++; // 每一幀增加計數
+            if (welcomeScreen.classList.contains("hidden") && 
+                rulesScreen.classList.contains("hidden") && 
+                charSelectScreen.classList.contains("hidden") &&
+                achievementsScreen.classList.contains("hidden")) {
+                try {
+                    update(); 
+                    draw(); 
+                } catch (e) {
+                    console.error("Game Loop Error:", e);
+                }
+            }
+            requestAnimationFrame(gameLoop); 
+        }
+
+        startBtn.onclick = () => {
+            console.log("Start button clicked");
+            hideAllScreens();
+            startRound();
+            try {
+                unlockAchievement('game_start');
+            } catch(e) {
+                console.warn("無法記錄成就 (離線模式)");
+            }
+        };
+
+        function hideAllScreens() {
+            welcomeScreen.classList.add("hidden");
+            rulesScreen.classList.add("hidden");
+            charSelectScreen.classList.add("hidden");
+            achievementsScreen.classList.add("hidden");
+        }
+
+        async function showAchievements() {
+            hideAllScreens();
+            achievementsScreen.classList.remove("hidden");
+            
+            const username = localStorage.getItem("username");
+            let unlockedIds = [];
+            
+            try {
+                const response = await fetch(`/api/user/${username}/achievements`);
+                if (!response.ok) throw new Error("API 回傳失敗");
+                const data = await response.json();
+                unlockedIds = (data.achievements || []).map(a => a.achievement_id);
+            } catch (e) {
+                console.warn("無法從伺服器讀取成就，切換至本地顯示模式", e);
+                unlockedIds = JSON.parse(localStorage.getItem(`offline_achievements_${username}`) || "[]");
+            }
+
+            galleryContainer.innerHTML = Object.entries(ACHIEVEMENT_DATA).map(([id, info]) => {
+                const isUnlocked = unlockedIds.includes(id);
+                // 拆分名稱中的圖標與文字
+                const icon = info.name.split(' ')[0] || '❓';
+                const name = info.name.split(' ').slice(1).join(' ');
+                
+                return `
+                    <div class="achievement-item ${isUnlocked ? 'unlocked' : 'locked'}">
+                        <div class="status-badge">${isUnlocked ? '已解鎖' : '未達成'}</div>
+                        <div class="achievement-icon">${icon}</div>
+                        <div class="achievement-name">${name}</div>
+                        <div class="achievement-desc">${info.desc}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function showWelcomeScreen() {
+            hideAllScreens();
+            welcomeScreen.classList.remove("hidden");
+            matchOver = true;
+            clearInterval(gameTimer);
+        }
+
+        function showRules() {
+            hideAllScreens();
+            rulesScreen.classList.remove("hidden");
+            matchOver = true;
+            clearInterval(gameTimer);
+        }
+
+        function showCharSelect() {
+            hideAllScreens();
+            charSelectScreen.classList.remove("hidden");
+            matchOver = true;
+            clearInterval(gameTimer);
+        }
+
+        function selectChar(playerNum, color, icon, element, isImg = false) {
+            if (playerNum === 1) {
+                p1.color = color;
+                p1.icon = icon;
+                p1.isImg = isImg;
+                const cards = charSelectScreen.querySelectorAll('div:nth-child(1) .char-card');
+                cards.forEach(c => c.classList.remove('selected'));
+            } else {
+                p2.color = color;
+                p2.icon = icon;
+                p2.isImg = isImg;
+                const cards = charSelectScreen.querySelectorAll('div:nth-child(2) .char-card');
+                cards.forEach(c => c.classList.remove('selected'));
+            }
+            element.classList.add('selected');
+        }
+
+        function setGhostSkin(active, element) {
+            useGhostSkin = active;
+            const cards = element.parentElement.querySelectorAll('.char-card');
+            cards.forEach(c => c.classList.remove('selected'));
+            element.classList.add('selected');
+        }
+
+        // --- 處理深層連結 (Deep Linking) ---
+        window.addEventListener('load', () => {
+            checkLogin(); // 檢查登入狀態
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('page') === 'charSelect') {
+                showCharSelect();
+            }
+        });
+
+        // --- 登入邏輯 ---
+        function login() {
+            const username = document.getElementById("usernameInput").value.trim();
+            if (username) {
+                localStorage.setItem("username", username);
+                checkLogin();
+            } else {
+                alert("請輸入名字！");
+            }
+        }
+
+        function logout() {
+            if (confirm("確定要登出並離開目前的身份嗎？")) {
+                localStorage.removeItem("username");
+                window.location.href = "login.html";
+            }
+        }
+    </script>
+
+    <!-- 引入 Supabase SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // --- API 輔助函式 ---
+        let isSupabaseOffline = false;
+
+        async function safeFetch(url, options = {}) {
+            if (isSupabaseOffline && url.includes("supabase")) return null;
+            
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 3000); // 3秒逾時
+                
+                let finalUrl = url;
+                if (window.location.hostname.includes("github.io") && url.startsWith("/")) {
+                    finalUrl = `http://localhost:3000${url}`;
+                }
+
+                const response = await fetch(finalUrl, { ...options, signal: controller.signal });
+                clearTimeout(timeoutId);
+
+                const contentType = response.headers.get("content-type");
+                if (!response.ok || !contentType || !contentType.includes("application/json")) {
+                    return null; 
+                }
+                return await response.json();
+            } catch (e) {
+                if (url.includes("supabase")) isSupabaseOffline = true;
+                return null;
+            }
+        }
+
+        // 初始化 Supabase (直接連線版)
+        const SUPABASE_URL = 'https://mlwpsgdwserhzkypyqex.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_-Ft379HrYdIa3ISRdccsMA_RG2YwEZh';
+        const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        async function unlockSkill(skillId) {
+            const username = localStorage.getItem("username");
+            if (!username) return;
+
+            const key = `unlockedSkills_${username}`;
+            let unlocked = JSON.parse(localStorage.getItem(key) || "[]");
+            if (!unlocked.includes(skillId)) {
+                unlocked.push(skillId);
+                localStorage.setItem(key, JSON.stringify(unlocked));
+                
+                // 漂浮文字提示
+                if (typeof activeTexts !== 'undefined') {
+                    activeTexts.push({
+                        text: "✨ 解鎖新技能！",
+                        x: canvas.width / 2,
+                        y: canvas.height / 2,
+                        color: "#f1c40f",
+                        life: 100
+                    });
+                }
+
+                // 直接同步到 Supabase
+                try {
+                    const { error } = await _supabase
+                        .from('users')
+                        .upsert({ username: username, unlocked_skills: unlocked });
+                    
+                    if (error) throw error;
+                    console.log(`✅ 技能 ${skillId} 已同步至雲端`);
+
+                    // 檢查成就：技能獵人 (超過 5 個技能)
+                    if (unlocked.length >= 5) {
+                        unlockAchievement('skill_hunter');
+                    }
+                } catch(e) { 
+                    console.warn("☁️ 雲端同步失敗:", e.message); 
+                }
+            }
+        }
+
+        // --- 成就系統 ---
+        const ACHIEVEMENT_DATA = {
+            'index_master': { name: '🏠 首頁達人', desc: '進入 #index 頁面' },
+            'game_start': { name: '🏃 遊戲啟程', desc: '開始了第一場遊戲' },
+            'skill_hunter': { name: '🎒 技能獵人', desc: '解鎖超過 5 個技能' },
+            'tag_master': { name: '🎯 抓人高手', desc: '身為鬼成功抓到人類' },
+            'ninja_reflex': { name: '⚡ 忍者反應', desc: '單局使用衝刺 10 次' },
+            'ghost_king': { name: '👻 鬼王降臨', desc: '單局使用鬼技能 3 次' },
+            'pro_escapist': { name: '🏃‍♂️ 逃脫專家', desc: '身為人類撐到時間結束獲勝' },
+            'perfect_win': { name: '💎 完美閃避', desc: '身為人類獲勝且滿血 (3 顆心)' }
+        };
+
+        async function loadAchievements() {
+            const username = localStorage.getItem("username");
+            if (!username) return;
+
+            const listEl = document.getElementById("achievementList");
+            
+            try {
+                // 從伺服器抓取成就
+                const data = await safeFetch(`/api/user/${username}/achievements`);
+                const unlocked = (data && data.achievements) ? data.achievements : [];
+
+                if (unlocked.length === 0) {
+                    listEl.innerHTML = '<span style="color: #888;">尚無成就 (離線模式)</span>';
+                } else {
+                    listEl.innerHTML = unlocked.map(a => {
+                        const info = ACHIEVEMENT_DATA[a.achievement_id] || { name: a.achievement_id, desc: '' };
+                        return `
+                            <div style="background: #2ecc71; color: white; padding: 4px 10px; border-radius: 15px; cursor: help;" title="${info.desc}">
+                                ${info.name}
+                            </div>
+                        `;
+                    }).join('');
+                }
+            } catch (e) {
+                console.warn("讀取成就失敗:", e);
+                listEl.innerHTML = '<span style="color: #e74c3c;">讀取失敗 (離線模式)</span>';
+            }
+        }
+
+        async function unlockAchievement(achievementId) {
+            const username = localStorage.getItem("username");
+            if (!username) return;
+
+            try {
+                const result = await safeFetch(`/api/user/${username}/unlock-achievement`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ achievementId })
+                });
+                if (result && result.success && result.unlocked_at) {
+                    console.log(`🏆 成就解鎖: ${achievementId}`);
+                    // 重新載入成就清單
+                    loadAchievements();
+                    
+                    // 顯示提示
+                    if (typeof activeTexts !== 'undefined') {
+                        activeTexts.push({
+                            text: `🏆 獲得成就: ${ACHIEVEMENT_DATA[achievementId]?.name || achievementId}`,
+                            x: canvas.width / 2,
+                            y: canvas.height / 2,
+                            color: "#2ecc71",
+                            life: 150
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error("解鎖成就失敗:", e);
+            }
+        }
+
+        // 檢查 URL 條件 (例如 #index)
+        function checkUrlAchievements() {
+            if (window.location.hash === '#index') {
+                unlockAchievement('index_master');
+            }
+        }
+
+        // 監聽 Hash 變化
+        window.addEventListener('hashchange', checkUrlAchievements);
+
+        // --- 排行榜系統 ---
+        async function submitScore(name, score) {
+            try {
+                const result = await safeFetch('/api/scores', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, score })
+                });
+                if (result && result.success) {
+                    console.log("✅ 分數已提交");
+                    // 彈出視覺提示
+                    if (typeof activeTexts !== 'undefined') {
+                        activeTexts.push({
+                            text: `🚀 分數已同步: ${score} PTS!`,
+                            x: canvas.width / 2,
+                            y: canvas.height / 2 - 50,
+                            color: "#f1c40f",
+                            life: 150
+                        });
+                    }
+                    loadLeaderboard(); // 提交後自動刷新排行榜
+                }
+            } catch (e) {
+                console.warn("分數提交失敗", e);
+            }
+        }
+
+        async function loadLeaderboard() {
+            const container = document.getElementById("leaderboardContent");
+            try {
+                const data = await safeFetch('/api/scores/top');
+                const list = (data && data.leaderboard) ? data.leaderboard : [];
+
+                if (list.length === 0) {
+                    container.innerHTML = "<p style='color: #888;'>尚無數據 (離線模式)</p>";
+                    return;
+                }
+
+                container.innerHTML = list.map((item, index) => `
+                    <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <span>${index + 1}. 👤 ${item.name}</span>
+                        <span style="color: #f1c40f; font-weight: bold;">${item.score} PTS</span>
+                    </div>
+                `).join('');
+            } catch (e) {
+                container.innerHTML = "<p style='color: #e74c3c;'>載入失敗 (離線模式)</p>";
+            }
+        }
+
+        // --- 串接公開 API：隨機名言 + 作者頭像 ---
+        // --- 故事化 API 整合功能 ---
+        async function fetchFullStory() {
+            const quoteEl = document.getElementById("storyQuote");
+            const authorEl = document.getElementById("storyAuthorName");
+            const avatarImg = document.getElementById("storyAvatar");
+            const avatarLoading = document.getElementById("storyAvatarLoading");
+            const catImg = document.getElementById("storyCatImg");
+            const catLoading = document.getElementById("storyCatLoading");
+            const authorCatName = document.getElementById("storyAuthorCatName");
+
+            try {
+                // 三個 API 同時抓取
+                const [quoteRes, userRes, catRes] = await Promise.all([
+                    fetch("https://dummyjson.com/quotes/random"),
+                    fetch("https://randomuser.me/api/"),
+                    fetch("https://api.thecatapi.com/v1/images/search")
+                ]);
+
+                const quoteData = await quoteRes.json();
+                const userData = await userRes.json();
+                const catData = await catRes.json();
+
+                // 處理人物與名言
+                if (userData && userData.results && userData.results.length > 0) {
+                    const user = userData.results[0];
+                    const fullName = `${user.name.first} ${user.name.last}`;
+                    authorEl.innerText = fullName;
+                    authorCatName.innerText = user.name.first; // 貓的主人名字
+                    
+                    // 將 P1 變更為此人
+                    const p1Img = new Image();
+                    p1Img.src = user.picture.large;
+                    p1Img.onload = () => {
+                        avatarImg.src = user.picture.large;
+                        avatarImg.style.display = "block";
+                        avatarLoading.style.display = "none";
+                        
+                        // 更新遊戲中的 P1
+                        imgMap['storyPerson'] = p1Img;
+                        p1.icon = 'storyPerson';
+                        p1.isImg = true;
+                    };
+                }
+
+                if (quoteData && quoteData.quote) {
+                    quoteEl.innerText = `"${quoteData.quote}"`;
+                }
+
+                // 處理貓咪
+                if (catData && catData.length > 0) {
+                    const catUrl = catData[0].url;
+                    
+                    // 將 P2 變更為此貓
+                    const p2Img = new Image();
+                    p2Img.src = catUrl;
+                    p2Img.onload = () => {
+                        catImg.src = catUrl;
+                        catImg.style.display = "block";
+                        catLoading.style.display = "none";
+                        
+                        // 更新遊戲中的 P2
+                        imgMap['storyCat'] = p2Img;
+                        p2.icon = 'storyCat';
+                        p2.isImg = true;
+                    };
+                }
+
+            } catch (error) {
+                console.error("故事召喚失敗:", error);
+                quoteEl.innerText = "「系統正在維修，暫時無法召喚挑戰者故事。」";
+            }
+        }
+
+        function refreshStory() {
+            // 重置載入狀態
+            document.getElementById("storyAvatar").style.display = "none";
+            document.getElementById("storyAvatarLoading").style.display = "flex";
+            document.getElementById("storyCatImg").style.display = "none";
+            document.getElementById("storyCatLoading").style.display = "block";
+            document.getElementById("storyCatLoading").innerText = "召喚新貓咪中...";
+            fetchFullStory();
+        }
+
+        async function checkLogin() {
+            const username = localStorage.getItem("username");
+            const userInfo = document.getElementById("userInfo");
+            const welcomeMsg = document.getElementById("welcomeMsg");
+
+            if (username) {
+                userInfo.classList.remove("hidden");
+                welcomeMsg.innerText = `歡迎, ${username}`;
+                
+                // 從雲端同步最新技能
+                try {
+                    const { data, error } = await _supabase
+                        .from('users')
+                        .select('unlocked_skills')
+                        .eq('username', username)
+                        .single();
+
+                    if (data && data.unlocked_skills) {
+                        localStorage.setItem(`unlockedSkills_${username}`, JSON.stringify(data.unlocked_skills));
+                        console.log("☁️ 已從雲端同步技能進度");
+                    }
+                } catch(e) {
+                    console.warn("☁️ 無法連接雲端，使用本地進度");
+                }
+
+                // 更新歡迎畫面的玩家資訊
+                if (document.getElementById("welcomeUserName")) {
+                    document.getElementById("welcomeUserName").innerText = username;
+                    const unlocked = JSON.parse(localStorage.getItem(`unlockedSkills_${username}`) || "[]");
+                    const totalSkills = 28; // 假設總共 28 個
+                    document.getElementById("unlockedSkillCount").innerText = unlocked.length;
+                    document.getElementById("skillProgressBar").style.width = `${(unlocked.length / totalSkills) * 100}%`;
+                }
+
+                // 載入成就
+                loadAchievements();
+                checkUrlAchievements();
+                loadLeaderboard(); // 載入排行榜
+
+                // 呼叫 API 抓取故事
+                fetchFullStory();
+            } else {
+                // 如果沒登入，跳轉回登入頁
+                window.location.href = "login.html";
+            }
+        }
+
+        // 修改原本的 load 監聽器，確保執行 checkLogin
+        window.addEventListener('load', checkLogin);
+        gameLoop();
+    </script>
+</body>
+</html>

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>殭屍射擊遊戲</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #111;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  canvas {
+    border: 2px solid #333;
+    cursor: crosshair;
+  }
+  #startScreen, #gameOverScreen {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    text-align: center;
+  }
+  #startScreen h1 {
+    font-size: 52px;
+    color: #e74c3c;
+    text-shadow: 0 0 20px rgba(231,76,60,0.5);
+    margin-bottom: 10px;
+  }
+  #startScreen p {
+    font-size: 18px;
+    color: #aaa;
+    margin-bottom: 30px;
+  }
+  #gameOverScreen h1 {
+    font-size: 48px;
+    color: #e74c3c;
+    margin-bottom: 10px;
+  }
+  #gameOverScreen p {
+    font-size: 22px;
+    color: #ccc;
+    margin-bottom: 20px;
+  }
+  .btn {
+    padding: 14px 40px;
+    font-size: 20px;
+    background: #e74c3c;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .btn:hover { background: #c0392b; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <h1>🧟 殭屍射擊</h1>
+  <p>點擊滑鼠射擊殭屍，保護自己！<br>WASD 移動 | 滑鼠瞄準射擊 | R 換彈匣</p>
+  <button class="btn" onclick="startGame()">開始遊戲</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<div id="gameOverScreen" class="hidden">
+  <h1>你被殭屍吃掉了！</h1>
+  <p>分數：<span id="finalScore">0</span></p>
+  <p>存活波數：<span id="finalWave">0</span></p>
+  <button class="btn" onclick="startGame()">再玩一次</button>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = 900;
+canvas.height = 600;
+
+// Game state
+let player, bullets, zombies, particles, keys, mouse;
+let score, wave, zombiesLeft, spawnTimer, gameRunning;
+let ammo, maxAmmo, reloading, reloadTimer;
+
+function initGame() {
+  player = {
+    x: canvas.width / 2,
+    y: canvas.height / 2,
+    size: 18,
+    speed: 3.5,
+    hp: 100,
+    maxHp: 100,
+    angle: 0,
+    invincible: 0,
+  };
+  bullets = [];
+  zombies = [];
+  particles = [];
+  keys = {};
+  mouse = { x: 0, y: 0 };
+  score = 0;
+  wave = 0;
+  zombiesLeft = 0;
+  spawnTimer = 0;
+  ammo = 30;
+  maxAmmo = 30;
+  reloading = false;
+  reloadTimer = 0;
+  gameRunning = true;
+}
+
+function startGame() {
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('gameOverScreen').classList.add('hidden');
+  initGame();
+  nextWave();
+  requestAnimationFrame(loop);
+}
+
+function nextWave() {
+  wave++;
+  zombiesLeft = 3 + wave * 2;
+  spawnTimer = 0;
+}
+
+// Input
+document.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === 'r' && !reloading && ammo < maxAmmo) {
+    reloading = true;
+    reloadTimer = 60;
+  }
+});
+document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left;
+  mouse.y = e.clientY - rect.top;
+});
+canvas.addEventListener('mousedown', e => {
+  if (!gameRunning) return;
+  shoot();
+});
+
+function shoot() {
+  if (reloading || ammo <= 0) return;
+  ammo--;
+  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  bullets.push({
+    x: player.x + Math.cos(angle) * 22,
+    y: player.y + Math.sin(angle) * 22,
+    vx: Math.cos(angle) * 10,
+    vy: Math.sin(angle) * 10,
+    life: 60,
+  });
+  // Muzzle flash particles
+  for (let i = 0; i < 4; i++) {
+    const spread = angle + (Math.random() - 0.5) * 0.5;
+    particles.push({
+      x: player.x + Math.cos(angle) * 22,
+      y: player.y + Math.sin(angle) * 22,
+      vx: Math.cos(spread) * (3 + Math.random() * 3),
+      vy: Math.sin(spread) * (3 + Math.random() * 3),
+      life: 8,
+      maxLife: 8,
+      color: '#ffaa00',
+      size: 3,
+    });
+  }
+  if (ammo === 0) {
+    reloading = true;
+    reloadTimer = 90;
+  }
+}
+
+function spawnZombie() {
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  if (side === 0) { x = Math.random() * canvas.width; y = -30; }
+  else if (side === 1) { x = canvas.width + 30; y = Math.random() * canvas.height; }
+  else if (side === 2) { x = Math.random() * canvas.width; y = canvas.height + 30; }
+  else { x = -30; y = Math.random() * canvas.height; }
+
+  const speed = 0.8 + Math.random() * 0.6 + wave * 0.08;
+  const hp = 2 + Math.floor(wave / 3);
+  zombies.push({ x, y, size: 16 + Math.random() * 6, speed, hp, maxHp: hp, angle: 0, hitFlash: 0 });
+}
+
+function spawnBlood(x, y, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 1 + Math.random() * 3;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 20 + Math.random() * 20,
+      maxLife: 40,
+      color: `hsl(${350 + Math.random() * 20}, 80%, ${30 + Math.random() * 20}%)`,
+      size: 2 + Math.random() * 3,
+    });
+  }
+}
+
+function update() {
+  // Player movement
+  let dx = 0, dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+  if (dx !== 0 && dy !== 0) { dx *= 0.707; dy *= 0.707; }
+  player.x = Math.max(player.size, Math.min(canvas.width - player.size, player.x + dx * player.speed));
+  player.y = Math.max(player.size, Math.min(canvas.height - player.size, player.y + dy * player.speed));
+  player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  if (player.invincible > 0) player.invincible--;
+
+  // Reload
+  if (reloading) {
+    reloadTimer--;
+    if (reloadTimer <= 0) {
+      ammo = maxAmmo;
+      reloading = false;
+    }
+  }
+
+  // Bullets
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.vx;
+    b.y += b.vy;
+    b.life--;
+    if (b.life <= 0 || b.x < -10 || b.x > canvas.width + 10 || b.y < -10 || b.y > canvas.height + 10) {
+      bullets.splice(i, 1);
+      continue;
+    }
+    // Hit zombie
+    for (let j = zombies.length - 1; j >= 0; j--) {
+      const z = zombies[j];
+      const dist = Math.hypot(b.x - z.x, b.y - z.y);
+      if (dist < z.size + 4) {
+        z.hp--;
+        z.hitFlash = 6;
+        bullets.splice(i, 1);
+        spawnBlood(z.x, z.y, 5);
+        if (z.hp <= 0) {
+          score += 10 + wave;
+          spawnBlood(z.x, z.y, 15);
+          zombies.splice(j, 1);
+        }
+        break;
+      }
+    }
+  }
+
+  // Spawn zombies
+  if (zombiesLeft > 0) {
+    spawnTimer++;
+    const interval = Math.max(20, 60 - wave * 3);
+    if (spawnTimer >= interval) {
+      spawnTimer = 0;
+      spawnZombie();
+      zombiesLeft--;
+    }
+  }
+
+  // Next wave
+  if (zombiesLeft === 0 && zombies.length === 0) {
+    nextWave();
+  }
+
+  // Zombies AI
+  for (const z of zombies) {
+    const angle = Math.atan2(player.y - z.y, player.x - z.x);
+    z.angle = angle;
+    z.x += Math.cos(angle) * z.speed;
+    z.y += Math.sin(angle) * z.speed;
+    if (z.hitFlash > 0) z.hitFlash--;
+
+    // Hit player
+    const dist = Math.hypot(z.x - player.x, z.y - player.y);
+    if (dist < z.size + player.size && player.invincible <= 0) {
+      player.hp -= 10;
+      player.invincible = 30;
+      spawnBlood(player.x, player.y, 8);
+      if (player.hp <= 0) {
+        gameOver();
+        return;
+      }
+    }
+  }
+
+  // Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.92;
+    p.vy *= 0.92;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function draw() {
+  // Background - dark ground with grid
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#222240';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  // Particles (behind entities)
+  for (const p of particles) {
+    const alpha = p.life / p.maxLife;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Bullets
+  for (const b of bullets) {
+    ctx.fillStyle = '#ffdd44';
+    ctx.shadowColor = '#ffaa00';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // Zombies
+  for (const z of zombies) {
+    ctx.save();
+    ctx.translate(z.x, z.y);
+    ctx.rotate(z.angle);
+
+    // Body
+    ctx.fillStyle = z.hitFlash > 0 ? '#ff6666' : '#4a7a4a';
+    ctx.beginPath();
+    ctx.arc(0, 0, z.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2d4a2d';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Eyes
+    ctx.fillStyle = '#ff3333';
+    ctx.beginPath();
+    ctx.arc(z.size * 0.4, -z.size * 0.3, 3, 0, Math.PI * 2);
+    ctx.arc(z.size * 0.4, z.size * 0.3, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arms
+    ctx.strokeStyle = z.hitFlash > 0 ? '#ff6666' : '#4a7a4a';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(z.size * 0.5, -z.size * 0.7);
+    ctx.lineTo(z.size * 1.3, -z.size * 0.4);
+    ctx.moveTo(z.size * 0.5, z.size * 0.7);
+    ctx.lineTo(z.size * 1.3, z.size * 0.4);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // HP bar
+    if (z.hp < z.maxHp) {
+      const barW = z.size * 2;
+      const barH = 4;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(z.x - barW / 2, z.y - z.size - 10, barW, barH);
+      ctx.fillStyle = '#e74c3c';
+      ctx.fillRect(z.x - barW / 2, z.y - z.size - 10, barW * (z.hp / z.maxHp), barH);
+    }
+  }
+
+  // Player
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+
+  if (player.invincible > 0 && Math.floor(player.invincible / 3) % 2) {
+    ctx.globalAlpha = 0.4;
+  }
+
+  // Body
+  ctx.fillStyle = '#3498db';
+  ctx.beginPath();
+  ctx.arc(0, 0, player.size, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#2471a3';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Gun
+  ctx.fillStyle = '#555';
+  ctx.fillRect(player.size * 0.5, -3, player.size * 0.9, 6);
+  ctx.fillStyle = '#333';
+  ctx.fillRect(player.size * 1.2, -4, 6, 8);
+
+  // Eyes
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(player.size * 0.3, -5, 4, 0, Math.PI * 2);
+  ctx.arc(player.size * 0.3, 5, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(player.size * 0.45, -5, 2, 0, Math.PI * 2);
+  ctx.arc(player.size * 0.45, 5, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+  ctx.globalAlpha = 1;
+
+  // HUD
+  // HP bar
+  const hpBarW = 200, hpBarH = 20;
+  ctx.fillStyle = '#333';
+  ctx.fillRect(20, 20, hpBarW, hpBarH);
+  const hpRatio = player.hp / player.maxHp;
+  ctx.fillStyle = hpRatio > 0.5 ? '#2ecc71' : hpRatio > 0.25 ? '#f39c12' : '#e74c3c';
+  ctx.fillRect(20, 20, hpBarW * hpRatio, hpBarH);
+  ctx.strokeStyle = '#555';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, hpBarW, hpBarH);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 14px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText(`HP ${player.hp}`, 20 + hpBarW / 2, 36);
+
+  // Ammo
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 18px Segoe UI';
+  ctx.fillStyle = reloading ? '#f39c12' : '#fff';
+  const ammoText = reloading ? `換彈中... ${Math.ceil(reloadTimer / 30)}` : `彈藥 ${ammo} / ${maxAmmo}`;
+  ctx.fillText(ammoText, 20, 65);
+
+  // Score & Wave
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 22px Segoe UI';
+  ctx.fillText(`分數: ${score}`, canvas.width - 20, 38);
+  ctx.font = 'bold 16px Segoe UI';
+  ctx.fillStyle = '#e74c3c';
+  ctx.fillText(`第 ${wave} 波`, canvas.width - 20, 62);
+
+  // Zombie count
+  const remaining = zombies.length + zombiesLeft;
+  ctx.fillStyle = '#aaa';
+  ctx.font = '14px Segoe UI';
+  ctx.fillText(`剩餘殭屍: ${remaining}`, canvas.width - 20, 82);
+}
+
+function gameOver() {
+  gameRunning = false;
+  document.getElementById('finalScore').textContent = score;
+  document.getElementById('finalWave').textContent = wave;
+  document.getElementById('gameOverScreen').classList.remove('hidden');
+}
+
+function loop() {
+  if (!gameRunning) return;
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

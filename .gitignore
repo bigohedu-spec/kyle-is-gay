@@ -1,0 +1,16 @@
+node_modules/
+.DS_Store
+*.db
+*.rbxl
+*.exe
+*.msi
+*.zip
+*.lnk
+*.pdf
+EduCraft-Student-Pack/
+valorant-2d_-特務對決/
+FaceRecognition/
+runway_generator/
+B班/
+A班-20260205T081515Z-1-001/
+.git/

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>遊戲玩法 - 雙人鬼抓人</title>
+    <style>
+        body { 
+            background: #fff; 
+            color: #222; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 0;
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+        }
+        /* --- 導航列樣式 --- */
+        .navbar {
+            width: 100%;
+            background: #2c3e50;
+            color: white;
+            padding: 15px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 500;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .nav-logo {
+            font-size: 24px;
+            font-weight: bold;
+            margin-left: 30px;
+            color: #e74c3c;
+        }
+        .nav-links {
+            list-style: none;
+            display: flex;
+            margin: 0;
+            padding: 0;
+            margin-right: 30px;
+            align-items: center;
+        }
+        .nav-links li {
+            margin-left: 25px;
+        }
+        .nav-links a, .nav-links span {
+            color: white;
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.3s;
+        }
+        .nav-links a:hover {
+            color: #2ecc71;
+        }
+        #logoutBtn {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-left: 10px;
+            font-size: 14px;
+        }
+        #logoutBtn:hover {
+            background: #c0392b;
+        }
+        .user-info {
+            display: flex;
+            align-items: center;
+            margin-left: 20px;
+            padding-left: 20px;
+            border-left: 1px solid rgba(255,255,255,0.3);
+        }
+        .hidden { display: none !important; }
+
+        .container {
+            max-width: 800px;
+            background: #f8f9fa;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            margin-top: 40px;
+        }
+        h1 { color: #e74c3c; border-bottom: 2px solid #e74c3c; padding-bottom: 10px; }
+        h3 { color: #2ecc71; margin-top: 30px; }
+        p { line-height: 1.8; font-size: 18px; color: #333; }
+        .back-btn {
+            margin-top: 30px;
+            display: inline-block;
+            padding: 12px 25px;
+            background: #3498db;
+            color: white;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 4px 15px rgba(52, 152, 219, 0.3);
+        }
+        .back-btn:hover {
+            background: #2980b9;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(52, 152, 219, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-logo">鬼抓人大賽</div>
+        <ul class="nav-links">
+            <li><a href="index.html">遊戲首頁</a></li>
+            <li><a href="rules.html">玩法說明書</a></li>
+            <li><a href="index.html?page=charSelect">進入選角</a></li>
+            <li><a href="characters.html">角色圖鑑</a></li>
+            <li class="user-info hidden" id="userInfo">
+                <span id="welcomeMsg">歡迎, 訪客</span>
+                <button id="logoutBtn" onclick="logout()">登出</button>
+            </li>
+        </ul>
+    </nav>
+    <div class="container">
+        <h1>遊戲玩法說明</h1>
+        <h3>核心機制</h3>
+        <p>這是一款基於 HTML5 Canvas 的雙人對戰遊戲。每局時間為 30 秒，系統會隨機指派一名玩家為「鬼」。</p>
+        <p>鬼的目標是抓到人類，抓到後人類會扣除生命值。人類被抓到 3 次後，該局由鬼獲勝。</p>
+        
+        <h3>控制方式</h3>
+        <p><strong>玩家 1 (藍色):</strong> 使用 WASD 移動，C 鍵衝刺，E 鍵發動隨機技能，Q 鍵發動鬼專屬技能。</p>
+        <p><strong>玩家 2 (紅色):</strong> 使用方向鍵移動，Space 鍵衝刺，Enter 鍵發動隨機技能，Shift 鍵發動鬼專屬技能。</p>
+
+        <h3>技能系統</h3>
+        <p>地圖上會隨機出現技能包（？箱子），碰到即可獲得隨機技能，包含：冰凍、隱身、傳送、護盾、陷阱等多樣化戰術道具。</p>
+
+        <a href="index.html" class="back-btn">← 返回遊戲首頁</a>
+    </div>
+    <script>
+        function logout() {
+            if (confirm("確定要登出並離開目前的身份嗎？")) {
+                localStorage.removeItem("username");
+                window.location.href = "login.html";
+            }
+        }
+
+        function checkLogin() {
+            const username = localStorage.getItem("username");
+            const userInfo = document.getElementById("userInfo");
+            const welcomeMsg = document.getElementById("welcomeMsg");
+
+            if (username) {
+                if (userInfo) userInfo.classList.remove("hidden");
+                if (welcomeMsg) welcomeMsg.innerText = `歡迎, ${username}`;
+            } else {
+                window.location.href = "login.html";
+            }
+        }
+        window.addEventListener('load', checkLogin);
+    </script>
+</body>
+</html>
